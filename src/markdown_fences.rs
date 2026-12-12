@@ -131,19 +131,32 @@ fn is_closing_fence(line: &str, open: &Fence) -> bool {
 mod tests {
     use super::extract_rust_snippets;
     use super::render_rust_doctests;
+    use super::RustSnippet;
 
     #[test]
     fn test_four_backtick_text_ignores_inner_rust_fence() {
         let markdown = "````text\n```rust\nwrong();\n```\n````\n```rust\nlet x = 1;\n```";
 
-        assert_eq!(extract_rust_snippets(markdown)[0].source, "let x = 1;");
+        assert_eq!(
+            extract_rust_snippets(markdown),
+            [RustSnippet {
+                source: "let x = 1;".to_owned(),
+                attributes: Vec::new(),
+            }]
+        );
     }
 
     #[test]
     fn test_closing_fence_must_match_symbol_and_minimum_length() {
         let markdown = "````rust\nlet x = 1;\n```\nlet y = 2;\n````";
 
-        assert_eq!(extract_rust_snippets(markdown)[0].source, "let x = 1;\n```\nlet y = 2;");
+        assert_eq!(
+            extract_rust_snippets(markdown),
+            [RustSnippet {
+                source: "let x = 1;\n```\nlet y = 2;".to_owned(),
+                attributes: Vec::new(),
+            }]
+        );
     }
 
     #[test]
@@ -151,7 +164,13 @@ mod tests {
         let markdown =
             "```rust,compile_fail\ninvalid();\n```\n```rs ignore\nalso_invalid();\n```\n```rs\nlet x = 1;\n```";
 
-        assert_eq!(extract_rust_snippets(markdown)[0].source, "let x = 1;");
+        assert_eq!(
+            extract_rust_snippets(markdown),
+            [RustSnippet {
+                source: "let x = 1;".to_owned(),
+                attributes: Vec::new(),
+            }]
+        );
     }
 
     #[test]
