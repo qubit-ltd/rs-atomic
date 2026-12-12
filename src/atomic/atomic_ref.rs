@@ -30,14 +30,18 @@ use arc_swap::Guard;
 /// its last candidate owner, that destructor runs before `Err(actual)` can be
 /// returned; a panic there means this attempt did not commit and no failure
 /// result is returned. `compare_and_exchange` returns the observed `Arc`: the
-/// old stored reference on success or the current reference on failure. `store`
-/// and updates returning the new reference may destroy a displaced value after
-/// publishing the replacement, so a destructor panic can unwind after commit;
-/// `swap` and methods returning the old reference transfer that observation to
-/// the caller. Update callbacks compute candidates before CAS; a callback panic
-/// leaves that attempt uncommitted, contention may invoke it again, and other
-/// writes or callback side effects are not rolled back. Returned `Arc`s and
-/// guards keep snapshots alive for their ownership or guard lifetime.
+/// old stored reference on success or the current reference on failure. On a
+/// mismatch, its candidate is dropped before the observation is returned; if
+/// it is the last owner, its destructor can panic first and the attempt remains
+/// uncommitted. `store` and updates returning the new reference may destroy a
+/// displaced value after publishing the replacement, so a destructor panic can
+/// unwind after commit. `swap` returns the displaced `Arc` to the caller, which
+/// owns it and controls when it is dropped; methods returning the old reference
+/// likewise transfer that observation to the caller. Update callbacks compute
+/// candidates before CAS; a callback panic leaves that attempt uncommitted,
+/// contention may invoke it again, and other writes or callback side effects
+/// are not rolled back. Returned `Arc`s and guards keep snapshots alive for
+/// their ownership or guard lifetime.
 ///
 /// # Implementation Details
 ///
@@ -296,9 +300,8 @@ impl<T> AtomicRef<T> {
     ///
     /// # Returns
     ///
-    /// The old reference. The replaced value may be destroyed when its final
-    /// owner is released. A destructor panic can unwind after the replacement
-    /// has already committed.
+    /// The displaced `Arc`. The caller owns this reference and controls when it
+    /// is dropped; this method does not destroy the returned reference.
     ///
     /// # Examples
     ///
@@ -389,8 +392,10 @@ impl<T> AtomicRef<T> {
     /// to `current`, the exchange succeeded and this is the old stored `Arc`;
     /// otherwise it is the current `Arc` that prevented the exchange. The
     /// candidate `new` is consumed on either result. On success the returned
-    /// old `Arc` keeps that value alive; on failure the observed `Arc` is
-    /// returned to the caller.
+    /// old `Arc` keeps that value alive. On failure, the candidate is dropped
+    /// before the observed `Arc` is returned; if it is the last owner, its
+    /// destructor can panic before the observation returns, and the attempt
+    /// did not commit. Otherwise the observed `Arc` is returned to the caller.
     ///
     /// # Note
     ///
