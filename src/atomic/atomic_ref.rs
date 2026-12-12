@@ -342,8 +342,8 @@ impl<T> AtomicRef<T> {
     /// candidate `Arc` is consumed. If it is the last owner, its destructor
     /// runs before this method returns `Err(actual)`; a destructor panic leaves
     /// this attempt uncommitted and prevents the failure result from returning.
-    /// On success, the old stored `Arc` is released internally after the new
-    /// pointer is installed, so its destructor may panic after commit.
+    /// On success, `current` remains borrowed for the duration of the call, so
+    /// the old `Arc` cannot be destroyed internally as part of this operation.
     ///
     /// # Note
     ///
