@@ -2,419 +2,145 @@
 //    Copyright (c) 2025 - 2026 Haixing Hu.
 //
 //    SPDX-License-Identifier: Apache-2.0
-//
-//    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-//! # Atomic Signed Count
-//!
-//! Provides an atomic counter for values that may legitimately become
-//! negative.
+//! Signed atomic state counter.
 
 use std::fmt;
-use std::sync::atomic::AtomicIsize as StdAtomicIsize;
-use std::sync::atomic::Ordering;
 
-/// A signed atomic counter with synchronization-oriented operations.
+use super::atomic::Atomic;
+use super::count_rmw::CountRmw;
+use super::rmw_order::RmwOrder;
+
+/// An atomic signed counter that can move across zero.
 ///
-/// Use this type when the counter models a delta, balance, backlog, offset, or
-/// other quantity that may legitimately cross zero. Examples include producer
-/// minus consumer deltas, permit debt, retry backlog changes, or accumulated
-/// scheduling offsets.
+/// Batch bounded operations are available only on the unsigned counter view:
 ///
-/// For counters that must never be negative, prefer
-/// [`AtomicCount`](crate::AtomicCount). For pure metrics or statistics,
-/// prefer the regular atomic integer types such as
-/// [`Atomic<isize>`](crate::Atomic).
-///
-/// This counter never wraps. Operations that would overflow the signed range
-/// panic. Use [`try_add`](Self::try_add) or [`try_sub`](Self::try_sub) when
-/// overflow is a normal business outcome.
-///
-/// # Examples
-///
-/// ```rust
+/// ```compile_fail
 /// use qubit_atomic::AtomicSignedCount;
-///
-/// let backlog_delta = AtomicSignedCount::zero();
-///
-/// assert_eq!(backlog_delta.add(5), 5);
-/// assert_eq!(backlog_delta.sub(8), -3);
-/// assert!(backlog_delta.is_negative());
+/// let count = AtomicSignedCount::zero();
+/// count.relaxed().try_add_up_to(1, 10);
 /// ```
 #[repr(transparent)]
 pub struct AtomicSignedCount {
-    /// Standard-library atomic storage for the signed counter value.
-    inner: StdAtomicIsize,
+    inner: Atomic<isize>,
 }
 
 impl AtomicSignedCount {
-    /// Creates a new signed atomic counter.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The initial counter value.
-    ///
-    /// # Returns
-    ///
-    /// A signed counter initialized to `value`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::new(-3);
-    /// assert_eq!(counter.get(), -3);
-    /// ```
-    #[inline]
+    /// Creates a counter initialized to `value`.
+    #[must_use]
     pub const fn new(value: isize) -> Self {
         Self {
-            inner: StdAtomicIsize::new(value),
+            inner: Atomic::<isize>::const_new(value),
         }
     }
-
-    /// Creates a new signed counter initialized to zero.
-    ///
-    /// # Returns
-    ///
-    /// A signed counter whose current value is zero.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::zero();
-    /// assert!(counter.is_zero());
-    /// ```
-    #[inline]
+    /// Creates a counter initialized to zero.
+    #[must_use]
     pub const fn zero() -> Self {
         Self::new(0)
     }
-
-    /// Gets the current counter value.
-    ///
-    /// # Returns
-    ///
-    /// The current counter value.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::new(-7);
-    /// assert_eq!(counter.get(), -7);
-    /// ```
+    /// Loads the current value with Acquire ordering.
     #[must_use]
-    #[inline]
-    pub fn get(&self) -> isize {
-        self.inner.load(Ordering::Acquire)
+    pub fn load(&self) -> isize {
+        self.inner.load()
     }
-
-    /// Returns whether the current counter value is zero.
-    ///
-    /// # Returns
-    ///
-    /// `true` if the current value is zero, otherwise `false`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::zero();
-    /// assert!(counter.is_zero());
-    /// ```
+    /// Loads the current value with Relaxed ordering.
     #[must_use]
-    #[inline]
+    pub fn load_relaxed(&self) -> isize {
+        self.inner.load_relaxed()
+    }
+    /// Loads the current value with SeqCst ordering.
+    #[must_use]
+    pub fn load_seq_cst(&self) -> isize {
+        self.inner.load_seq_cst()
+    }
+    /// Returns whether the observed value is zero.
+    #[must_use]
     pub fn is_zero(&self) -> bool {
-        self.get() == 0
+        self.load() == 0
     }
-
-    /// Returns whether the current counter value is greater than zero.
-    ///
-    /// # Returns
-    ///
-    /// `true` if the current value is greater than zero, otherwise `false`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::new(1);
-    /// assert!(counter.is_positive());
-    /// ```
+    /// Returns whether the observed value is positive.
     #[must_use]
-    #[inline]
     pub fn is_positive(&self) -> bool {
-        self.get() > 0
+        self.load() > 0
     }
-
-    /// Returns whether the current counter value is less than zero.
-    ///
-    /// # Returns
-    ///
-    /// `true` if the current value is less than zero, otherwise `false`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::new(-1);
-    /// assert!(counter.is_negative());
-    /// ```
+    /// Returns whether the observed value is negative.
     #[must_use]
-    #[inline]
     pub fn is_negative(&self) -> bool {
-        self.get() < 0
+        self.load() < 0
     }
-
-    /// Increments the counter by one and returns the new value.
-    ///
-    /// # Returns
-    ///
-    /// The counter value after the increment.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the increment would overflow [`isize::MAX`].
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::zero();
-    /// assert_eq!(counter.inc(), 1);
-    /// ```
+    /// Borrows the counter with the requested RMW ordering.
     #[must_use]
-    #[inline]
+    pub fn rmw(&self, order: RmwOrder) -> CountRmw<'_, isize> {
+        CountRmw::new(self.inner.rmw(order))
+    }
+    /// Borrows the counter with Relaxed RMW ordering.
+    #[must_use]
+    pub fn relaxed(&self) -> CountRmw<'_, isize> {
+        self.rmw(RmwOrder::Relaxed)
+    }
+    /// Borrows the counter with SeqCst RMW ordering.
+    #[must_use]
+    pub fn seq_cst(&self) -> CountRmw<'_, isize> {
+        self.rmw(RmwOrder::SeqCst)
+    }
+    /// Increments and returns the committed value, panicking on overflow.
     pub fn inc(&self) -> isize {
-        self.add(1)
+        self.try_inc()
+            .unwrap_or_else(|v| panic!("atomic signed counter overflow at {v}"))
     }
-
-    /// Decrements the counter by one and returns the new value.
-    ///
-    /// # Returns
-    ///
-    /// The counter value after the decrement.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the decrement would underflow [`isize::MIN`].
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::zero();
-    /// assert_eq!(counter.dec(), -1);
-    /// ```
-    #[must_use]
-    #[inline]
+    /// Decrements and returns the committed value, panicking on underflow.
     pub fn dec(&self) -> isize {
-        self.sub(1)
+        self.try_dec()
+            .unwrap_or_else(|v| panic!("atomic signed counter underflow at {v}"))
     }
-
-    /// Adds `delta` to the counter and returns the new value.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The amount to add. It may be negative.
-    ///
-    /// # Returns
-    ///
-    /// The counter value after the addition.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the addition would overflow or underflow the signed range.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::new(2);
-    /// assert_eq!(counter.add(-5), -3);
-    /// ```
-    #[must_use]
-    #[inline]
+    /// Adds `delta` and returns the committed value, panicking on overflow.
     pub fn add(&self, delta: isize) -> isize {
-        self.try_add(delta).expect("atomic signed counter out of range")
+        self.try_add(delta)
+            .unwrap_or_else(|v| panic!("atomic signed counter overflow at {v}"))
     }
-
-    /// Tries to add `delta` to the counter.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The amount to add. It may be negative.
-    ///
-    /// # Returns
-    ///
-    /// `Some(new_value)` if the addition succeeds, or `None` if it would
-    /// overflow or underflow the signed range. On `None`, the counter is left
-    /// unchanged.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::new(-2);
-    /// assert_eq!(counter.try_add(5), Some(3));
-    /// ```
-    pub fn try_add(&self, delta: isize) -> Option<isize> {
-        self.try_update(|current| current.checked_add(delta))
-    }
-
-    /// Subtracts `delta` from the counter and returns the new value.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The amount to subtract. It may be negative.
-    ///
-    /// # Returns
-    ///
-    /// The counter value after the subtraction.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the subtraction would overflow or underflow the signed range.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::new(2);
-    /// assert_eq!(counter.sub(5), -3);
-    /// ```
-    #[must_use]
-    #[inline]
+    /// Subtracts `delta` and returns the committed value, panicking on overflow.
     pub fn sub(&self, delta: isize) -> isize {
-        self.try_sub(delta).expect("atomic signed counter out of range")
+        self.try_sub(delta)
+            .unwrap_or_else(|v| panic!("atomic signed counter overflow at {v}"))
     }
-
-    /// Tries to subtract `delta` from the counter.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The amount to subtract. It may be negative.
-    ///
-    /// # Returns
-    ///
-    /// `Some(new_value)` if the subtraction succeeds, or `None` if it would
-    /// overflow or underflow the signed range. On `None`, the counter is left
-    /// unchanged.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicSignedCount;
-    ///
-    /// let counter = AtomicSignedCount::new(2);
-    /// assert_eq!(counter.try_sub(5), Some(-3));
-    /// ```
-    pub fn try_sub(&self, delta: isize) -> Option<isize> {
-        self.try_update(|current| current.checked_sub(delta))
+    /// Tries to increment, returning the committed value or observed value.
+    pub fn try_inc(&self) -> Result<isize, isize> {
+        self.inner.try_inc_and_get()
     }
-
-    /// Applies a checked update with synchronization semantics.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - A callback that computes the next value from the current value.
-    ///
-    /// # Parameters
-    ///
-    /// * `update` - A function that maps the current value to the next value,
-    ///   or returns `None` to reject the update.
-    ///
-    /// # Returns
-    ///
-    /// `Some(new_value)` if the update succeeds, or `None` if `update`
-    /// rejects the current value. A rejected update leaves the counter
-    /// unchanged.
-    fn try_update<F>(&self, mut update: F) -> Option<isize>
-    where
-        F: FnMut(isize) -> Option<isize>,
-    {
-        let mut current = self.get();
-        loop {
-            let next = update(current)?;
-            match self
-                .inner
-                .compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire)
-            {
-                Ok(_) => return Some(next),
-                Err(actual) => current = actual,
-            }
-        }
+    /// Tries to decrement, returning the committed value or observed value.
+    pub fn try_dec(&self) -> Result<isize, isize> {
+        self.inner.try_dec_and_get()
+    }
+    /// Tries to add `delta`, returning the committed value or observed value.
+    pub fn try_add(&self, delta: isize) -> Result<isize, isize> {
+        self.inner.try_add_and_get(delta)
+    }
+    /// Tries to subtract `delta`, returning the committed value or observed value.
+    pub fn try_sub(&self, delta: isize) -> Result<isize, isize> {
+        self.inner.try_sub_and_get(delta)
     }
 }
 
 impl Default for AtomicSignedCount {
-    /// Creates a zero-valued signed atomic counter.
-    ///
-    /// # Returns
-    ///
-    /// A signed counter whose current value is zero.
-    #[inline]
     fn default() -> Self {
         Self::zero()
     }
 }
-
 impl From<isize> for AtomicSignedCount {
-    /// Converts an initial counter value into an [`AtomicSignedCount`].
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The initial counter value.
-    ///
-    /// # Returns
-    ///
-    /// A signed counter initialized to `value`.
-    #[inline]
     fn from(value: isize) -> Self {
         Self::new(value)
     }
 }
-
 impl fmt::Debug for AtomicSignedCount {
-    /// Formats the current counter value for debugging.
-    ///
-    /// # Parameters
-    ///
-    /// * `f` - The formatter receiving the debug representation.
-    ///
-    /// # Returns
-    ///
-    /// A formatting result from the formatter.
-    #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AtomicSignedCount").field("value", &self.get()).finish()
+        f.debug_struct("AtomicSignedCount")
+            .field("value", &self.load())
+            .finish()
     }
 }
-
 impl fmt::Display for AtomicSignedCount {
-    /// Formats the current counter value with decimal display formatting.
-    ///
-    /// # Parameters
-    ///
-    /// * `f` - The formatter receiving the displayed value.
-    ///
-    /// # Returns
-    ///
-    /// A formatting result from the formatter.
-    #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.get())
+        write!(f, "{}", self.load())
     }
 }

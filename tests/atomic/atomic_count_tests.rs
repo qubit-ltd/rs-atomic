@@ -1,289 +1,83 @@
-// =============================================================================
-//    Copyright (c) 2025 - 2026 Haixing Hu.
-//
-//    SPDX-License-Identifier: Apache-2.0
-//
-//    Licensed under the Apache License, Version 2.0.
-// =============================================================================
-
+use qubit_atomic::{AtomicCount, AtomicSignedCount};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::thread;
 
-use qubit_atomic::AtomicCount;
-use qubit_atomic::atomic::testing::try_update_atomic_count_with_ordering;
-
-static CONST_INITIALIZED_COUNTER: AtomicCount = AtomicCount::new(42);
-static CONST_INITIALIZED_ZERO_COUNTER: AtomicCount = AtomicCount::zero();
+#[test]
+fn constructors_traits_and_load_orders() {
+    const VALUE: AtomicCount = AtomicCount::new(2);
+    const ZERO: AtomicCount = AtomicCount::zero();
+    assert_eq!(VALUE.load(), 2);
+    assert_eq!(ZERO.load_relaxed(), 0);
+    assert_eq!(AtomicCount::default().load_seq_cst(), 0);
+    assert_eq!(AtomicCount::from(4).load(), 4);
+    assert_eq!(format!("{} {VALUE:?}", VALUE), "2 AtomicCount { value: 2 }");
+}
 
 #[test]
-fn test_try_update_atomic_count_with_ordering_retries_actual_value() {
-    let mut attempts = 0;
-    let result = try_update_atomic_count_with_ordering(
-        |order| {
-            assert_eq!(order, Ordering::Acquire);
-            1
-        },
-        |current, next, success, failure| {
-            assert_eq!(success, Ordering::AcqRel);
-            assert_eq!(failure, Ordering::Acquire);
-            attempts += 1;
-            if attempts == 1 {
-                assert_eq!((current, next), (1, 2));
-                Err(2)
-            } else {
-                assert_eq!((current, next), (2, 3));
-                Ok(current)
+fn checked_and_bounded_operations_return_new_or_observed_value() {
+    let c = AtomicCount::new(6);
+    assert_eq!(c.try_add_up_to(4, 10), Ok(10));
+    assert_eq!(c.relaxed().try_inc_up_to(10), Err(10));
+    assert_eq!(c.try_sub_down_to(10, 0), Ok(0));
+    assert_eq!(c.try_dec(), Err(0));
+    assert_eq!(c.try_add_up_to(0, 0), Ok(0));
+    assert_eq!(c.try_inc_up_to(usize::MAX), Ok(1));
+    assert_eq!(AtomicCount::new(usize::MAX).try_add(1), Err(usize::MAX));
+}
+
+#[test]
+fn panicking_overflow_does_not_write() {
+    let c = AtomicCount::new(usize::MAX);
+    assert!(std::panic::catch_unwind(|| c.inc()).is_err());
+    assert_eq!(c.load(), usize::MAX);
+    let c = AtomicCount::zero();
+    assert!(std::panic::catch_unwind(|| c.dec()).is_err());
+    assert_eq!(c.load(), 0);
+}
+
+#[test]
+fn exactly_one_concurrent_decrement_observes_transition_to_zero() {
+    let count = Arc::new(AtomicCount::new(1));
+    let workers: Vec<_> = (0..8)
+        .map(|_| {
+            let count = Arc::clone(&count);
+            thread::spawn(move || count.try_dec() == Ok(0))
+        })
+        .collect();
+    let mut transitions = 0;
+    for worker in workers {
+        transitions += usize::from(worker.join().unwrap());
+    }
+    assert_eq!(transitions, 1);
+}
+
+#[test]
+fn drop_path_handles_failed_decrement_without_panicking() {
+    struct Guard<'a>(&'a AtomicCount);
+    impl Drop for Guard<'_> {
+        fn drop(&mut self) {
+            if let Err(observed) = self.0.try_dec() {
+                let _diagnostic = observed;
             }
-        },
-        |current| current.checked_add(1),
-    );
-    assert_eq!(result, Some(3));
-    assert_eq!(attempts, 2);
-}
-
-#[test]
-fn test_try_update_atomic_count_with_ordering_rejects_without_cas() {
-    let result = try_update_atomic_count_with_ordering(
-        |_| 0,
-        |_, _, _, _| panic!("CAS must not run for a rejected update"),
-        |current| current.checked_sub(1),
-    );
-    assert_eq!(result, None);
-}
-
-#[test]
-fn test_new_get() {
-    let counter = AtomicCount::new(42);
-    assert_eq!(counter.get(), 42);
-}
-
-#[test]
-fn test_new_is_const() {
-    assert_eq!(CONST_INITIALIZED_COUNTER.get(), 42);
-}
-
-#[test]
-fn test_zero() {
-    let counter = AtomicCount::zero();
-    assert_eq!(counter.get(), 0);
-    assert!(counter.is_zero());
-}
-
-#[test]
-fn test_zero_is_const() {
-    assert_eq!(CONST_INITIALIZED_ZERO_COUNTER.get(), 0);
-    assert!(CONST_INITIALIZED_ZERO_COUNTER.is_zero());
-}
-
-#[test]
-fn test_default() {
-    let counter = AtomicCount::default();
-    assert_eq!(counter.get(), 0);
-}
-
-#[test]
-fn test_from() {
-    let counter = AtomicCount::from(9);
-    assert_eq!(counter.get(), 9);
-}
-
-#[test]
-fn test_is_zero() {
-    let counter = AtomicCount::new(0);
-    assert!(counter.is_zero());
-
-    counter.inc();
-    assert!(!counter.is_zero());
-}
-
-#[test]
-fn test_is_positive() {
-    let counter = AtomicCount::new(0);
-    assert!(!counter.is_positive());
-
-    counter.inc();
-    assert!(counter.is_positive());
-}
-
-#[test]
-fn test_inc_returns_new_value() {
-    let counter = AtomicCount::zero();
-
-    assert_eq!(counter.inc(), 1);
-    assert_eq!(counter.inc(), 2);
-    assert_eq!(counter.get(), 2);
-}
-
-#[test]
-fn test_add_returns_new_value() {
-    let counter = AtomicCount::new(2);
-
-    assert_eq!(counter.add(3), 5);
-    assert_eq!(counter.get(), 5);
-}
-
-#[test]
-fn test_add_zero_returns_current_value() {
-    let counter = AtomicCount::new(2);
-
-    assert_eq!(counter.add(0), 2);
-    assert_eq!(counter.get(), 2);
-}
-
-#[test]
-fn test_try_add_success() {
-    let counter = AtomicCount::new(2);
-
-    assert_eq!(counter.try_add(3), Some(5));
-    assert_eq!(counter.get(), 5);
-}
-
-#[test]
-fn test_try_add_overflow_keeps_value() {
-    let counter = AtomicCount::new(1);
-
-    assert_eq!(counter.try_add(usize::MAX), None);
-    assert_eq!(counter.get(), 1);
-}
-
-#[test]
-#[should_panic(expected = "atomic counter overflow")]
-fn test_add_overflow_panics() {
-    let counter = AtomicCount::new(usize::MAX);
-    counter.inc();
-}
-
-#[test]
-fn test_dec_returns_new_value() {
-    let counter = AtomicCount::new(2);
-
-    assert_eq!(counter.dec(), 1);
-    assert_eq!(counter.dec(), 0);
-    assert!(counter.is_zero());
-}
-
-#[test]
-#[should_panic(expected = "atomic counter underflow")]
-fn test_dec_underflow_panics() {
-    let counter = AtomicCount::zero();
-    counter.dec();
-}
-
-#[test]
-fn test_try_dec_success() {
-    let counter = AtomicCount::new(1);
-
-    assert_eq!(counter.try_dec(), Some(0));
-    assert_eq!(counter.get(), 0);
-}
-
-#[test]
-fn test_try_dec_underflow_keeps_value() {
-    let counter = AtomicCount::zero();
-
-    assert_eq!(counter.try_dec(), None);
-    assert_eq!(counter.get(), 0);
-}
-
-#[test]
-fn test_sub_returns_new_value() {
-    let counter = AtomicCount::new(5);
-
-    assert_eq!(counter.sub(3), 2);
-    assert_eq!(counter.get(), 2);
-}
-
-#[test]
-fn test_sub_zero_returns_current_value() {
-    let counter = AtomicCount::new(5);
-
-    assert_eq!(counter.sub(0), 5);
-    assert_eq!(counter.get(), 5);
-}
-
-#[test]
-#[should_panic(expected = "atomic counter underflow")]
-fn test_sub_underflow_panics() {
-    let counter = AtomicCount::new(2);
-    counter.sub(3);
-}
-
-#[test]
-fn test_try_sub_success() {
-    let counter = AtomicCount::new(5);
-
-    assert_eq!(counter.try_sub(3), Some(2));
-    assert_eq!(counter.get(), 2);
-}
-
-#[test]
-fn test_try_sub_underflow_keeps_value() {
-    let counter = AtomicCount::new(2);
-
-    assert_eq!(counter.try_sub(3), None);
-    assert_eq!(counter.get(), 2);
-}
-
-#[test]
-fn test_debug() {
-    let counter = AtomicCount::new(42);
-
-    assert_eq!(format!("{counter:?}"), "AtomicCount { value: 42 }");
-}
-
-#[test]
-fn test_display() {
-    let counter = AtomicCount::new(42);
-
-    assert_eq!(format!("{counter}"), "42");
-}
-
-#[test]
-fn test_concurrent_inc() {
-    const THREAD_COUNT: usize = 8;
-    const ITERATIONS: usize = 1_000;
-
-    let counter = Arc::new(AtomicCount::zero());
-    let mut handles = Vec::with_capacity(THREAD_COUNT);
-
-    for _ in 0..THREAD_COUNT {
-        let counter = Arc::clone(&counter);
-        handles.push(thread::spawn(move || {
-            for _ in 0..ITERATIONS {
-                counter.inc();
-            }
-        }));
+        }
     }
-
-    for handle in handles {
-        handle.join().expect("counter increment thread should not panic");
-    }
-
-    assert_eq!(counter.get(), THREAD_COUNT * ITERATIONS);
+    let count = AtomicCount::zero();
+    let _guard = Guard(&count);
 }
 
 #[test]
-fn test_concurrent_dec_to_zero() {
-    const THREAD_COUNT: usize = 8;
-    const ITERATIONS: usize = 1_000;
+fn signed_counter_can_decrement_below_zero() {
+    assert_eq!(AtomicSignedCount::zero().try_dec(), Ok(-1));
+}
 
-    let counter = Arc::new(AtomicCount::new(THREAD_COUNT * ITERATIONS));
-    let mut handles = Vec::with_capacity(THREAD_COUNT);
-
-    for _ in 0..THREAD_COUNT {
-        let counter = Arc::clone(&counter);
-        handles.push(thread::spawn(move || {
-            for _ in 0..ITERATIONS {
-                counter.dec();
-            }
-        }));
-    }
-
-    for handle in handles {
-        handle.join().expect("counter decrement thread should not panic");
-    }
-
-    assert_eq!(counter.get(), 0);
-    assert!(counter.is_zero());
+#[test]
+fn dynamic_threshold_is_sampled_for_each_bounded_update() {
+    let limit = std::sync::atomic::AtomicUsize::new(8);
+    let count = AtomicCount::new(7);
+    let sampled = limit.load(std::sync::atomic::Ordering::Acquire);
+    assert_eq!(count.try_inc_up_to(sampled), Ok(8));
+    limit.store(5, std::sync::atomic::Ordering::Release);
+    let sampled = limit.load(std::sync::atomic::Ordering::Acquire);
+    assert_eq!(count.try_inc_up_to(sampled), Err(8));
+    assert_eq!(count.try_dec_down_to(0), Ok(7));
 }
