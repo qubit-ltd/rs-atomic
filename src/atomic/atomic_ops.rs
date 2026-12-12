@@ -11,6 +11,8 @@
 //! Defines the internal trait used by [`crate::Atomic<T>`] to delegate common
 //! operations to concrete backend implementations.
 
+pub(crate) use super::atomic_try_update::AtomicTryUpdate;
+
 /// Internal common trait for all backend atomic types.
 ///
 /// Provides basic atomic operations including load, store, swap,

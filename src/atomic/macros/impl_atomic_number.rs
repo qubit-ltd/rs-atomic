@@ -875,7 +875,14 @@ macro_rules! impl_atomic_number {
 
             /// Updates the value using a function, returning the old value.
             ///
-            /// Internally uses a CAS loop until the update succeeds.
+            /// Reuses the backend's conditional-update operation instead of
+            /// maintaining a crate-local CAS loop, while preserving this
+            /// method's infallible closure and default orderings. Standard
+            /// integer atomics use the standard library's `try_update`; the
+            /// portable 128-bit backend uses its equivalent `fetch_update`.
+            /// The algorithm loads with `Acquire`, tries
+            /// `compare_exchange_weak` with `AcqRel`/`Acquire`, and recomputes
+            /// the candidate after a failed CAS until it succeeds.
             ///
             /// # Parameters
             ///
@@ -904,19 +911,26 @@ macro_rules! impl_atomic_number {
             where
                 F: FnMut($value_type) -> $value_type,
             {
-                let mut current = self.load();
-                loop {
-                    let new = f(current);
-                    match self.compare_set_weak(current, new) {
-                        Ok(_) => return current,
-                        Err(actual) => current = actual,
-                    }
+                match $crate::atomic::atomic_ops::AtomicTryUpdate::try_update_with_ordering(
+                    &self.inner,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                    |current| Some(f(current)),
+                ) {
+                    Ok(old) => old,
+                    Err(_) => unreachable!("the update closure always accepts the value"),
                 }
             }
 
             /// Updates the value using a function, returning the new value.
             ///
-            /// Internally uses a CAS loop until the update succeeds.
+            /// Delegates to the backend's conditional-update operation,
+            /// retaining the candidate from the successful CAS. Standard
+            /// integer atomics use the standard library's `try_update`; the
+            /// portable 128-bit backend uses its equivalent `fetch_update`.
+            /// It loads with `Acquire`, tries `compare_exchange_weak` with
+            /// `AcqRel`/`Acquire`, and recomputes the candidate after a failed
+            /// CAS until it succeeds.
             ///
             /// # Parameters
             ///
@@ -945,20 +959,35 @@ macro_rules! impl_atomic_number {
             where
                 F: FnMut($value_type) -> $value_type,
             {
-                let mut current = self.load();
-                loop {
-                    let new = f(current);
-                    match self.compare_set_weak(current, new) {
-                        Ok(_) => return new,
-                        Err(actual) => current = actual,
-                    }
+                let mut updated = None;
+                match $crate::atomic::atomic_ops::AtomicTryUpdate::try_update_with_ordering(
+                    &self.inner,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                    |current| {
+                        let next = f(current);
+                        updated = Some(next);
+                        Some(next)
+                    },
+                ) {
+                    Ok(_) => match updated {
+                        Some(value) => value,
+                        None => unreachable!("the update closure ran before the CAS"),
+                    },
+                    Err(_) => unreachable!("the update closure always accepts the value"),
                 }
             }
 
             /// Conditionally updates the value using a function.
             ///
-            /// Internally uses a CAS loop until the update succeeds or the
-            /// closure rejects the current value by returning `None`.
+            /// Reuses the backend's conditional-update operation rather than
+            /// maintaining a separate loop. Standard integer atomics use the
+            /// standard library's `try_update`; 128-bit atomics use the
+            /// equivalent `portable-atomic` operation. It loads with
+            /// `Acquire`, applies `f`, and attempts a weak CAS with
+            /// `AcqRel`/`Acquire`; after a failed CAS it retries with the newly
+            /// observed value. Returning `None` stops without modifying the
+            /// atomic.
             ///
             /// # Parameters
             ///
@@ -985,25 +1014,26 @@ macro_rules! impl_atomic_number {
             /// assert_eq!(atomic.load(), 4);
             /// ```
             #[must_use]
-            pub fn try_update<F>(&self, mut f: F) -> Option<$value_type>
+            pub fn try_update<F>(&self, f: F) -> Option<$value_type>
             where
                 F: FnMut($value_type) -> Option<$value_type>,
             {
-                let mut current = self.load();
-                loop {
-                    let new = f(current)?;
-                    match self.compare_set_weak(current, new) {
-                        Ok(_) => return Some(current),
-                        Err(actual) => current = actual,
-                    }
-                }
+                $crate::atomic::atomic_ops::AtomicTryUpdate::try_update_with_ordering(
+                    &self.inner,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                    f,
+                )
+                .ok()
             }
 
-            /// Conditionally updates the value using a function, returning
-            /// the new value.
-            ///
-            /// Internally uses a CAS loop until the update succeeds or the
-            /// closure rejects the current value by returning `None`.
+            /// Conditionally updates the value using the backend's ordered
+            /// conditional-update operation and returns the candidate from
+            /// the successful attempt. Standard integer atomics use the
+            /// standard library's `try_update`; 128-bit atomics use the
+            /// equivalent `portable-atomic` operation. Each failed weak CAS
+            /// retries the closure with the newly observed value; `None`
+            /// rejects without a write.
             ///
             /// # Parameters
             ///
@@ -1040,20 +1070,33 @@ macro_rules! impl_atomic_number {
             where
                 F: FnMut($value_type) -> Option<$value_type>,
             {
-                let mut current = self.load();
-                loop {
-                    let new = f(current)?;
-                    match self.compare_set_weak(current, new) {
-                        Ok(_) => return Some(new),
-                        Err(actual) => current = actual,
-                    }
+                let mut updated = None;
+                match $crate::atomic::atomic_ops::AtomicTryUpdate::try_update_with_ordering(
+                    &self.inner,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                    |current| {
+                        f(current).map(|next| {
+                            updated = Some(next);
+                            next
+                        })
+                    },
+                ) {
+                    Ok(_) => updated,
+                    Err(_) => None,
                 }
             }
 
             /// Accumulates a value using a binary function, returning the
             /// old value.
             ///
-            /// Internally uses a CAS loop until the update succeeds.
+            /// Delegates to the backend's conditional-update operation with a
+            /// closure that always accepts the candidate. Standard integer
+            /// atomics use the standard library's `try_update`; 128-bit
+            /// atomics use the equivalent `portable-atomic` operation. The
+            /// algorithm uses `Acquire` loads and weak CAS attempts with
+            /// `AcqRel`/`Acquire` orderings, retrying the closure with the newly
+            /// observed value after contention.
             ///
             /// # Parameters
             ///
@@ -1083,20 +1126,26 @@ macro_rules! impl_atomic_number {
             where
                 F: FnMut($value_type, $value_type) -> $value_type,
             {
-                let mut current = self.load();
-                loop {
-                    let new = f(current, x);
-                    match self.compare_set_weak(current, new) {
-                        Ok(_) => return current,
-                        Err(actual) => current = actual,
-                    }
+                match $crate::atomic::atomic_ops::AtomicTryUpdate::try_update_with_ordering(
+                    &self.inner,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                    |current| Some(f(current, x)),
+                ) {
+                    Ok(old) => old,
+                    Err(_) => unreachable!("the update closure always accepts the value"),
                 }
             }
 
             /// Accumulates a value using a binary function, returning the
             /// new value.
             ///
-            /// Internally uses a CAS loop until the update succeeds.
+            /// Delegates to the backend's conditional-update operation with
+            /// `AcqRel`/`Acquire` orderings. Standard integer atomics use the
+            /// standard library's `try_update`; 128-bit atomics use the
+            /// equivalent `portable-atomic` operation. It retries the closure
+            /// after a failed weak CAS and returns the candidate from the
+            /// successful attempt.
             ///
             /// # Parameters
             ///
@@ -1126,13 +1175,22 @@ macro_rules! impl_atomic_number {
             where
                 F: FnMut($value_type, $value_type) -> $value_type,
             {
-                let mut current = self.load();
-                loop {
-                    let new = f(current, x);
-                    match self.compare_set_weak(current, new) {
-                        Ok(_) => return new,
-                        Err(actual) => current = actual,
-                    }
+                let mut updated = None;
+                match $crate::atomic::atomic_ops::AtomicTryUpdate::try_update_with_ordering(
+                    &self.inner,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                    |current| {
+                        let next = f(current, x);
+                        updated = Some(next);
+                        Some(next)
+                    },
+                ) {
+                    Ok(_) => match updated {
+                        Some(value) => value,
+                        None => unreachable!("the update closure ran before the CAS"),
+                    },
+                    Err(_) => unreachable!("the update closure always accepts the value"),
                 }
             }
 

@@ -308,9 +308,11 @@ impl AtomicF64 {
     ///
     /// # Memory Ordering
     ///
-    /// Internally uses a CAS loop with `compare_set_weak`, which uses
-    /// `AcqRel` on success and `Acquire` on failure. The loop ensures
-    /// eventual consistency even under high contention.
+    /// Delegates to the standard library's `AtomicU64::try_update` using the
+    /// same `AcqRel`/`Acquire` orderings. It loads the current bits, computes a
+    /// candidate, and retries a weak CAS with the newly observed bits after a
+    /// failure. The value is converted to and from bits so floating-point
+    /// values, including NaN payloads, retain their exact representation.
     ///
     /// # Performance
     ///
@@ -344,9 +346,12 @@ impl AtomicF64 {
     ///
     /// # Memory Ordering
     ///
-    /// Internally uses a CAS loop with `compare_set_weak`, which uses
-    /// `AcqRel` on success and `Acquire` on failure. The loop ensures
-    /// eventual consistency even under high contention.
+    /// Reuses the standard library's `AtomicU64::try_update` rather than
+    /// maintaining a crate-local CAS loop, while preserving this method's
+    /// infallible closure and default orderings. The standard implementation
+    /// loads with `Acquire`, attempts a weak CAS with `AcqRel`/`Acquire`, and
+    /// recomputes the candidate from the newly observed bits after a failed
+    /// CAS. Values are converted through their exact bit representations.
     ///
     /// # Parameters
     ///
@@ -375,9 +380,9 @@ impl AtomicF64 {
     ///
     /// # Memory Ordering
     ///
-    /// Internally uses a CAS loop with `compare_set_weak`, which uses
-    /// `AcqRel` on success and `Acquire` on failure. The loop ensures
-    /// eventual consistency even under high contention.
+    /// Uses `AtomicU64::try_update` with `AcqRel`/`Acquire` orderings through
+    /// `fetch_update`. It loads with `Acquire`, attempts a weak CAS, and
+    /// retries the closure with newly observed bits after failure.
     ///
     /// # Parameters
     ///
@@ -406,9 +411,9 @@ impl AtomicF64 {
     ///
     /// # Memory Ordering
     ///
-    /// Internally uses a CAS loop with `compare_set_weak`, which uses
-    /// `AcqRel` on success and `Acquire` on failure. The loop ensures
-    /// eventual consistency even under high contention.
+    /// Uses `AtomicU64::try_update` with `AcqRel`/`Acquire` orderings through
+    /// `fetch_update`. It loads with `Acquire`, attempts a weak CAS, and
+    /// retries the closure with newly observed bits after failure.
     ///
     /// # Parameters
     ///
@@ -437,9 +442,11 @@ impl AtomicF64 {
     ///
     /// # Memory Ordering
     ///
-    /// Internally uses a CAS loop with `compare_set_weak`, which uses
-    /// `AcqRel` on success and `Acquire` on failure. The loop ensures
-    /// eventual consistency even under high contention.
+    /// Reuses the standard library's `AtomicU64::try_update` rather than
+    /// maintaining a crate-local CAS loop, while preserving the default
+    /// `AcqRel`/`Acquire` orderings. It loads with `Acquire`, attempts a weak
+    /// CAS, and recomputes the candidate from newly observed bits after a
+    /// failed CAS. Values retain their exact bit representations.
     ///
     /// # Type Parameters
     ///
@@ -461,19 +468,21 @@ impl AtomicF64 {
     where
         F: FnMut(f64) -> f64,
     {
-        let mut current = self.load();
-        loop {
-            let new = f(current);
-            match self.compare_set_weak(current, new) {
-                Ok(_) => return current,
-                Err(actual) => current = actual,
-            }
+        match self.inner.try_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+            Some(f(f64::from_bits(bits)).to_bits())
+        }) {
+            Ok(old_bits) => f64::from_bits(old_bits),
+            Err(_) => unreachable!("the update closure always accepts the value"),
         }
     }
 
     /// Updates the value using a function, returning the new value.
     ///
-    /// Internally uses a CAS loop until the update succeeds.
+    /// Delegates to the standard library's `AtomicU64::try_update` using the
+    /// same `AcqRel`/`Acquire` orderings. It retries a weak CAS with a newly
+    /// computed candidate after contention and returns the candidate from the
+    /// successful attempt. Values are converted through their exact bit
+    /// representations.
     ///
     /// # Type Parameters
     ///
@@ -495,20 +504,27 @@ impl AtomicF64 {
     where
         F: FnMut(f64) -> f64,
     {
-        let mut current = self.load();
-        loop {
-            let new = f(current);
-            match self.compare_set_weak(current, new) {
-                Ok(_) => return new,
-                Err(actual) => current = actual,
-            }
+        let mut updated_bits = None;
+        match self.inner.try_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+            let next_bits = f(f64::from_bits(bits)).to_bits();
+            updated_bits = Some(next_bits);
+            Some(next_bits)
+        }) {
+            Ok(_) => match updated_bits {
+                Some(bits) => f64::from_bits(bits),
+                None => unreachable!("the update closure ran before the CAS"),
+            },
+            Err(_) => unreachable!("the update closure always accepts the value"),
         }
     }
 
     /// Conditionally updates the value using a function.
     ///
-    /// Internally uses a CAS loop until the update succeeds or the closure
-    /// rejects the current value by returning `None`.
+    /// Uses the standard library's `AtomicU64::try_update` CAS loop with
+    /// `AcqRel`/`Acquire` orderings. It retries a weak CAS with the newly
+    /// observed bits after contention; returning `None` rejects the update
+    /// without writing. Values are converted through their exact bit
+    /// representations.
     ///
     /// # Type Parameters
     ///
@@ -532,21 +548,22 @@ impl AtomicF64 {
     where
         F: FnMut(f64) -> Option<f64>,
     {
-        let mut current = self.load();
-        loop {
-            let new = f(current)?;
-            match self.compare_set_weak(current, new) {
-                Ok(_) => return Some(current),
-                Err(actual) => current = actual,
-            }
-        }
+        self.inner
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+                f(f64::from_bits(bits)).map(f64::to_bits)
+            })
+            .ok()
+            .map(f64::from_bits)
     }
 
     /// Conditionally updates the value using a function, returning the new
     /// value.
     ///
-    /// Internally uses a CAS loop until the update succeeds or the closure
-    /// rejects the current value by returning `None`.
+    /// Delegates to the standard library's `AtomicU64::try_update` CAS loop
+    /// with `AcqRel`/`Acquire` orderings. It retries a weak CAS with the newly
+    /// observed bits after contention and returns the candidate from the
+    /// successful attempt; returning `None` rejects without writing. Values
+    /// are converted through their exact bit representations.
     ///
     /// # Type Parameters
     ///
@@ -570,13 +587,16 @@ impl AtomicF64 {
     where
         F: FnMut(f64) -> Option<f64>,
     {
-        let mut current = self.load();
-        loop {
-            let new = f(current)?;
-            match self.compare_set_weak(current, new) {
-                Ok(_) => return Some(new),
-                Err(actual) => current = actual,
-            }
+        let mut updated_bits = None;
+        match self.inner.try_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+            f(f64::from_bits(bits)).map(|next| {
+                let next_bits = next.to_bits();
+                updated_bits = Some(next_bits);
+                next_bits
+            })
+        }) {
+            Ok(_) => updated_bits.map(f64::from_bits),
+            Err(_) => None,
         }
     }
 }
