@@ -1,3 +1,11 @@
+// =============================================================================
+//    Copyright (c) 2025 - 2026 Haixing Hu.
+//
+//    SPDX-License-Identifier: Apache-2.0
+//
+//    Licensed under the Apache License, Version 2.0.
+// =============================================================================
+
 /// Extracts complete Rust and `rs` fenced code blocks from Markdown.
 pub(crate) fn extract_rust_snippets(markdown: &str) -> Vec<String> {
     let mut snippets = Vec::new();
@@ -52,9 +60,7 @@ fn parse_opening_fence(line: &str) -> Option<Fence> {
         .filter(|tag| !tag.is_empty())
         .collect();
     let is_rust = matches!(tags.first(), Some(&"rust" | &"rs"));
-    let is_skipped = tags
-        .iter()
-        .any(|tag| matches!(*tag, "compile_fail" | "ignore"));
+    let is_skipped = tags.iter().any(|tag| matches!(*tag, "compile_fail" | "ignore"));
 
     Some(Fence {
         symbol,
@@ -84,24 +90,19 @@ mod tests {
     fn test_closing_fence_must_match_symbol_and_minimum_length() {
         let markdown = "````rust\nlet x = 1;\n```\nlet y = 2;\n````";
 
-        assert_eq!(
-            extract_rust_snippets(markdown),
-            ["let x = 1;\n```\nlet y = 2;"]
-        );
+        assert_eq!(extract_rust_snippets(markdown), ["let x = 1;\n```\nlet y = 2;"]);
     }
 
     #[test]
     fn test_compile_fail_and_ignore_fences_are_skipped() {
-        let markdown = "```rust,compile_fail\ninvalid();\n```\n```rs ignore\nalso_invalid();\n```\n```rs\nlet x = 1;\n```";
+        let markdown =
+            "```rust,compile_fail\ninvalid();\n```\n```rs ignore\nalso_invalid();\n```\n```rs\nlet x = 1;\n```";
 
         assert_eq!(extract_rust_snippets(markdown), ["let x = 1;"]);
     }
 
     #[test]
     fn test_unclosed_rust_fence_is_not_emitted() {
-        assert_eq!(
-            extract_rust_snippets("```rust\nlet x = 1;"),
-            Vec::<String>::new()
-        );
+        assert_eq!(extract_rust_snippets("```rust\nlet x = 1;"), Vec::<String>::new());
     }
 }

@@ -679,7 +679,10 @@ fn test_load_observes_shared_value_concurrently() {
 
 #[test]
 fn test_load_guard_observes_one_published_snapshot() {
-    let initial = Arc::new(TestData { value: 0, name: "version-0".to_string() });
+    let initial = Arc::new(TestData {
+        value: 0,
+        name: "version-0".to_string(),
+    });
     let atomic = Arc::new(AtomicRef::new(initial));
     let barrier = Arc::new(std::sync::Barrier::new(2));
     let reader_atomic = Arc::clone(&atomic);
@@ -702,7 +705,10 @@ fn test_load_guard_observes_one_published_snapshot() {
     });
 
     barrier.wait();
-    atomic.store(Arc::new(TestData { value: 7, name: "version-7".to_string() }));
+    atomic.store(Arc::new(TestData {
+        value: 7,
+        name: "version-7".to_string(),
+    }));
     assert_eq!(reader.join().expect("snapshot reader should complete"), 7);
 }
 
@@ -713,12 +719,10 @@ fn test_swap_updates_value_concurrently() {
     let atomic = Arc::new(AtomicRef::new(Arc::clone(&values[0])));
     let mut handles = vec![];
 
-    for i in 1..=WRITES {
+    for value in values.iter().skip(1) {
         let atomic = atomic.clone();
-        let new_value = Arc::clone(&values[i]);
-        let handle = thread::spawn(move || {
-            atomic.swap(new_value)
-        });
+        let new_value = Arc::clone(value);
+        let handle = thread::spawn(move || atomic.swap(new_value));
         handles.push(handle);
     }
 
@@ -833,19 +837,27 @@ fn test_compare_set_rejects_equal_value_with_different_arc_identity() {
 #[test]
 fn test_rejected_candidate_and_guarded_old_value_drop_at_last_release() {
     let old_drops = Arc::new(AtomicUsize::new(0));
-    let old = Arc::new(DropTracked { drops: Arc::clone(&old_drops) });
+    let old = Arc::new(DropTracked {
+        drops: Arc::clone(&old_drops),
+    });
     let atomic = AtomicRef::new(Arc::clone(&old));
     let guard = atomic.load_guard();
-    let wrong = Arc::new(DropTracked { drops: Arc::new(AtomicUsize::new(0)) });
+    let wrong = Arc::new(DropTracked {
+        drops: Arc::new(AtomicUsize::new(0)),
+    });
     let candidate_drops = Arc::new(AtomicUsize::new(0));
-    let candidate = Arc::new(DropTracked { drops: Arc::clone(&candidate_drops) });
+    let candidate = Arc::new(DropTracked {
+        drops: Arc::clone(&candidate_drops),
+    });
 
     let result = atomic.compare_set(&wrong, candidate);
     let returned_old = result.expect_err("wrong identity must reject the candidate");
     assert_eq!(candidate_drops.load(Ordering::Relaxed), 1);
     assert_eq!(old_drops.load(Ordering::Relaxed), 0);
 
-    atomic.store(Arc::new(DropTracked { drops: Arc::new(AtomicUsize::new(0)) }));
+    atomic.store(Arc::new(DropTracked {
+        drops: Arc::new(AtomicUsize::new(0)),
+    }));
     drop(old);
     drop(returned_old);
     assert_eq!(old_drops.load(Ordering::Relaxed), 0, "the guard retains the old value");
