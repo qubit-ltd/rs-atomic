@@ -50,7 +50,8 @@ macro_rules! impl_count_rmw {
             ///
             /// Checked arithmetic is performed before commit; an overflow
             /// rejection leaves storage unchanged. The underlying weak-CAS
-            /// update may retry after contention using the selected ordering.
+            /// update may retry after any weak-CAS failure, including spurious failure;
+            /// contention can also cause retries, using the selected ordering.
             ///
             /// # Returns
             ///
@@ -68,7 +69,8 @@ macro_rules! impl_count_rmw {
             /// Decrements by one and returns the committed new value.
             ///
             /// For `usize`, decrementing zero is rejected; signed values may
-            /// cross zero. Checked updates retry after CAS contention.
+            /// cross zero. A weak-CAS failure, including a spurious failure, may retry the update;
+            /// contention can also cause retries.
             ///
             /// # Returns
             ///
@@ -96,7 +98,8 @@ macro_rules! impl_count_rmw {
             /// # Panics
             ///
             /// Panics if checked addition is out of range. Rejection happens
-            /// before write. CAS retries may repeat after contention.
+            /// before write. Any weak-CAS failure, including a spurious failure, may retry the update;
+            /// contention can also cause retries.
             pub fn add(self, delta: $ty) -> $ty {
                 self.try_add(delta)
                     .unwrap_or_else(|v| panic!("counter addition out of range at {v}"))
@@ -115,7 +118,8 @@ macro_rules! impl_count_rmw {
             /// # Panics
             ///
             /// Panics if checked subtraction is out of range. Rejection happens
-            /// before write. CAS retries may repeat after contention.
+            /// before write. Any weak-CAS failure, including a spurious failure, may retry the update;
+            /// contention can also cause retries.
             pub fn sub(self, delta: $ty) -> $ty {
                 self.try_sub(delta)
                     .unwrap_or_else(|v| panic!("counter subtraction out of range at {v}"))
@@ -130,8 +134,9 @@ macro_rules! impl_count_rmw {
             /// # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
-            /// rejected. Rejection performs no write; retrying occurs only after a
-            /// failed compare-exchange under contention.
+            /// rejected. Rejection performs no write. The update may be retried
+            /// after any weak-CAS failure, including a spurious failure;
+            /// contention can also cause retries.
             pub fn try_inc(self) -> Result<$ty, $ty> {
                 self.value.try_inc_and_get()
             }
@@ -145,8 +150,9 @@ macro_rules! impl_count_rmw {
             /// # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
-            /// rejected. Rejection performs no write; retrying occurs only after a
-            /// failed compare-exchange under contention.
+            /// rejected. Rejection performs no write. The update may be retried
+            /// after any weak-CAS failure, including a spurious failure;
+            /// contention can also cause retries.
             pub fn try_dec(self) -> Result<$ty, $ty> {
                 self.value.try_dec_and_get()
             }
@@ -160,12 +166,14 @@ macro_rules! impl_count_rmw {
             /// # Returns
             ///
             /// `Ok(new)` after commit or `Err(observed)` if arithmetic is out
-            /// of range. Failure leaves storage unchanged; CAS contention retries.
+            /// of range. Failure leaves storage unchanged. Any weak-CAS failure, including spurious
+            /// failure, may retry; contention can also cause retries.
             /// # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
-            /// rejected. Rejection performs no write; retrying occurs only after a
-            /// failed compare-exchange under contention.
+            /// rejected. Rejection performs no write. The update may be retried
+            /// after any weak-CAS failure, including a spurious failure;
+            /// contention can also cause retries.
             pub fn try_add(self, delta: $ty) -> Result<$ty, $ty> {
                 self.value.try_add_and_get(delta)
             }
@@ -179,12 +187,14 @@ macro_rules! impl_count_rmw {
             /// # Returns
             ///
             /// `Ok(new)` after commit or `Err(observed)` if arithmetic is out
-            /// of range. Failure leaves storage unchanged; CAS contention retries.
+            /// of range. Failure leaves storage unchanged. Any weak-CAS failure, including spurious
+            /// failure, may retry; contention can also cause retries.
             /// # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
-            /// rejected. Rejection performs no write; retrying occurs only after a
-            /// failed compare-exchange under contention.
+            /// rejected. Rejection performs no write. The update may be retried
+            /// after any weak-CAS failure, including a spurious failure;
+            /// contention can also cause retries.
             pub fn try_sub(self, delta: $ty) -> Result<$ty, $ty> {
                 self.value.try_sub_and_get(delta)
             }
@@ -199,7 +209,8 @@ impl CountRmw<'_, usize> {
     /// Increments only if the new value is at most `limit`.
     ///
     /// This is a one-item inclusive upper-bound operation; rejection performs
-    /// no write and a contended update retries against the current observation.
+    /// no write. Any weak-CAS failure, including a spurious failure, may retry the
+    /// update against the observed value; contention can also cause retries.
     ///
     /// # Parameters
     ///
@@ -211,8 +222,9 @@ impl CountRmw<'_, usize> {
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write; retrying occurs only after a
-    /// failed compare-exchange under contention.
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
     pub fn try_inc_up_to(self, limit: usize) -> Result<usize, usize> {
         self.try_add_up_to(1, limit)
     }
@@ -231,8 +243,9 @@ impl CountRmw<'_, usize> {
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write; retrying occurs only after a
-    /// failed compare-exchange under contention.
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
     pub fn try_dec_down_to(self, floor: usize) -> Result<usize, usize> {
         self.try_sub_down_to(1, floor)
     }
@@ -254,8 +267,9 @@ impl CountRmw<'_, usize> {
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write; retrying occurs only after a
-    /// failed compare-exchange under contention.
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
     pub fn try_add_up_to(self, delta: usize, limit: usize) -> Result<usize, usize> {
         self.value
             .try_fetch_update(|old| old.checked_add(delta).filter(|&new| new <= limit))
@@ -279,8 +293,9 @@ impl CountRmw<'_, usize> {
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write; retrying occurs only after a
-    /// failed compare-exchange under contention.
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
     pub fn try_sub_down_to(self, delta: usize, floor: usize) -> Result<usize, usize> {
         self.value
             .try_fetch_update(|old| old.checked_sub(delta).filter(|&new| new >= floor))

@@ -16,8 +16,9 @@ use super::rmw_order::RmwOrder;
 
 /// An atomic signed counter for values that may cross zero.
 ///
-/// Checked updates use AcqRel ordering by default and retry weak compare-exchange
-/// after contention. Each success returns the value committed by that operation;
+/// Checked updates use AcqRel ordering by default. A failed weak compare-exchange,
+/// including a spurious failure, may retry the update; contention can also cause
+/// retries. Each success returns the value committed by that operation;
 /// a rejected update returns its observed value without writing. Batch bounds are
 /// intentionally unavailable because signed deltas could reverse direction and
 /// defeat a one-sided limit.
@@ -150,7 +151,8 @@ impl AtomicSignedCount {
     /// Creates a borrowed mutation view using `order` for its RMW operations.
     ///
     /// The view cannot load, store, reset, or expose this counter's backend.
-    /// Checked updates may retry their weak-CAS loop under contention.
+    /// A weak-CAS failure, including a spurious failure, may retry the update;
+    /// contention can also cause retries.
     ///
     /// # Parameters
     ///
@@ -190,8 +192,9 @@ impl AtomicSignedCount {
 
     /// Increments by one and returns the committed value.
     ///
-    /// Checked addition occurs before commit. The update retries after CAS
-    /// contention; overflow causes a panic without writing.
+    /// Checked addition occurs before commit. Any failed weak CAS, including a
+    /// spurious failure, may retry the update; contention can also cause retries.
+    /// Overflow causes a panic without writing.
     ///
     /// # Returns
     ///
@@ -208,7 +211,8 @@ impl AtomicSignedCount {
     /// Decrements by one and returns the committed value.
     ///
     /// Signed counters may pass through zero into negative values. The update
-    /// retries after CAS contention; underflow does not write.
+    /// may retry after any weak-CAS failure, including a spurious failure; contention
+    /// can also cause retries. Underflow does not write.
     ///
     /// # Returns
     ///
@@ -235,7 +239,8 @@ impl AtomicSignedCount {
     /// # Panics
     ///
     /// Panics if the result is outside the `isize` range. The failed operation
-    /// performs no write; concurrent updates are handled by CAS retries.
+    /// performs no write. Any failed weak CAS, including a spurious failure, may
+    /// retry the update; contention can also cause retries.
     pub fn add(&self, delta: isize) -> isize {
         self.try_add(delta)
             .unwrap_or_else(|v| panic!("atomic signed counter addition out of range at {v}"))
@@ -256,7 +261,8 @@ impl AtomicSignedCount {
     /// # Panics
     ///
     /// Panics if the result is outside the `isize` range. The failed operation
-    /// performs no write; concurrent updates are handled by CAS retries.
+    /// performs no write. Any failed weak CAS, including a spurious failure, may
+    /// retry the update; contention can also cause retries.
     pub fn sub(&self, delta: isize) -> isize {
         self.try_sub(delta)
             .unwrap_or_else(|v| panic!("atomic signed counter subtraction out of range at {v}"))
@@ -267,13 +273,14 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `Ok(new)` after commit or `Err(observed)` if increment would overflow.
-    /// Rejection leaves storage unchanged. Under contention the operation
-    /// retries using each failed CAS's observed value.
+    /// Rejection leaves storage unchanged. Any failed weak CAS, including a spurious
+    /// failure, may retry using the observed value; contention can also cause retries.
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write; retrying occurs only after a
-    /// failed compare-exchange under contention.
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
     pub fn try_inc(&self) -> Result<isize, isize> {
         self.inner.try_inc_and_get()
     }
@@ -288,8 +295,9 @@ impl AtomicSignedCount {
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write; retrying occurs only after a
-    /// failed compare-exchange under contention.
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
     pub fn try_dec(&self) -> Result<isize, isize> {
         self.inner.try_dec_and_get()
     }
@@ -303,13 +311,14 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `Ok(new)` if checked addition commits, or `Err(observed)` if it would
-    /// overflow or underflow. Rejection does not write; CAS retries may repeat
-    /// after contention.
+    /// overflow or underflow. Rejection does not write. Any weak-CAS failure,
+    /// including spurious failure, may retry; contention can also cause retries.
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write; retrying occurs only after a
-    /// failed compare-exchange under contention.
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
     pub fn try_add(&self, delta: isize) -> Result<isize, isize> {
         self.inner.try_add_and_get(delta)
     }
@@ -323,13 +332,14 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `Ok(new)` if checked subtraction commits, or `Err(observed)` if it would
-    /// overflow or underflow. Rejection does not write; CAS retries may repeat
-    /// after contention.
+    /// overflow or underflow. Rejection does not write. Any weak-CAS failure,
+    /// including spurious failure, may retry; contention can also cause retries.
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write; retrying occurs only after a
-    /// failed compare-exchange under contention.
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
     pub fn try_sub(&self, delta: isize) -> Result<isize, isize> {
         self.inner.try_sub_and_get(delta)
     }
