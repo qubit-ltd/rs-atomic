@@ -36,29 +36,26 @@ macro_rules! impl_atomic_number {
         ///
         /// This type uses carefully chosen default memory orderings:
         ///
-        /// - **Read operations** (`load`): Use `Acquire` ordering to
-        ///   ensure visibility of writes from other threads.
-        /// - **Write operations** (`store`): Use `Release` ordering to
-        ///   ensure writes are visible to other threads.
-        /// - **Read-Modify-Write** (`swap`, CAS): Use `AcqRel` ordering
-        ///   for both read and write synchronization.
+        /// - **Read operations** (`load`): Use `Acquire` ordering to ensure visibility
+        ///   of writes from other threads.
+        /// - **Write operations** (`store`): Use `Release` ordering to ensure writes
+        ///   are visible to other threads.
+        /// - **Read-Modify-Write** (`swap`, CAS): Use `AcqRel` ordering for both read
+        ///   and write synchronization.
         /// - **Counter arithmetic** (`fetch_inc`, `fetch_dec`, `fetch_add`,
-        ///   `fetch_sub`): Use `Relaxed` ordering for optimal performance in
-        ///   pure counting scenarios where no other data needs
-        ///   synchronization. Use the corresponding
-        ///   `_with_ordering` variants when the counter value is used as a
-        ///   synchronization signal.
-        ///   These operations intentionally follow Rust integer atomic
-        ///   wrapping semantics on overflow and underflow.
+        ///   `fetch_sub`): Use `Relaxed` ordering for optimal performance in pure
+        ///   counting scenarios where no other data needs synchronization. Use the
+        ///   corresponding `_with_ordering` variants when the counter value is used as
+        ///   a synchronization signal. These operations intentionally follow Rust
+        ///   integer atomic wrapping semantics on overflow and underflow.
         /// - **CAS-based arithmetic and updates** (`fetch_mul`, `fetch_div`,
-        ///   `fetch_update`, `update_and_get`, `try_update`,
-        ///   `try_update_and_get`, `fetch_accumulate`,
-        ///   `accumulate_and_get`): Use `AcqRel` ordering on successful
-        ///   update and `Acquire` ordering on failed CAS attempts.
-        /// - **Bit operations** (`fetch_and`, `fetch_or`, etc.): Use
-        ///   `AcqRel` ordering as they typically synchronize flag states.
-        /// - **Max/Min operations**: Use `AcqRel` ordering as they often
-        ///   coordinate with threshold-based logic.
+        ///   `fetch_update`, `update_and_get`, `try_update`, `try_update_and_get`,
+        ///   `fetch_accumulate`, `accumulate_and_get`): Use `AcqRel` ordering on
+        ///   successful update and `Acquire` ordering on failed CAS attempts.
+        /// - **Bit operations** (`fetch_and`, `fetch_or`, etc.): Use `AcqRel` ordering
+        ///   as they typically synchronize flag states.
+        /// - **Max/Min operations**: Use `AcqRel` ordering as they often coordinate
+        ///   with threshold-based logic.
         ///
         /// For advanced use cases requiring different memory orderings,
         /// use `inner()` to access the underlying backend atomic type.
@@ -66,11 +63,9 @@ macro_rules! impl_atomic_number {
         /// # Features
         ///
         /// - Automatic memory ordering selection
-        /// - Rich set of integer operations (increment, decrement,
-        ///   arithmetic, etc.)
+        /// - Rich set of integer operations (increment, decrement, arithmetic, etc.)
         /// - Thin `#[repr(transparent)]` wrapper with inline methods
-        /// - Access to underlying type via `inner()` for advanced use
-        ///   cases
+        /// - Access to underlying type via `inner()` for advanced use cases
         ///
         /// # Examples
         ///
@@ -78,7 +73,6 @@ macro_rules! impl_atomic_number {
         #[doc = concat!("use qubit_atomic::atomic::primitive::", stringify!($name), ";")]
         /// use std::sync::Arc;
         /// use std::thread;
-        ///
         #[doc = concat!("let counter = Arc::new(", stringify!($name), "::new(0));")]
         /// let mut handles = vec![];
         ///
@@ -137,11 +131,10 @@ macro_rules! impl_atomic_number {
             /// # Memory Ordering
             ///
             /// Uses `Acquire` ordering to ensure that:
-            /// - Subsequent memory operations in the current thread cannot
-            ///   be reordered before this load.
-            /// - If this load observes a value written by a `Release` store,
-            ///   writes sequenced before that store are visible after this
-            ///   load.
+            /// - Subsequent memory operations in the current thread cannot be reordered
+            ///   before this load.
+            /// - If this load observes a value written by a `Release` store, writes
+            ///   sequenced before that store are visible after this load.
             ///
             /// This is the standard choice for reading shared state that
             /// may have been modified by other threads.
@@ -169,10 +162,10 @@ macro_rules! impl_atomic_number {
             /// # Memory Ordering
             ///
             /// Uses `Release` ordering to ensure that:
-            /// - All memory operations before this store in the current
-            ///   thread happen-before the store.
-            /// - When another thread performs an `Acquire` load and sees
-            ///   this value, all writes before this store become visible.
+            /// - All memory operations before this store in the current thread
+            ///   happen-before the store.
+            /// - When another thread performs an `Acquire` load and sees this value,
+            ///   all writes before this store become visible.
             ///
             /// This is the standard choice for publishing data to other
             /// threads.
@@ -201,10 +194,10 @@ macro_rules! impl_atomic_number {
             /// # Memory Ordering
             ///
             /// Uses `AcqRel` ordering to ensure that:
-            /// - **Acquire**: Reads the current value and establishes
-            ///   happens-before with prior `Release` operations.
-            /// - **Release**: Writes the new value and makes all prior
-            ///   writes visible to subsequent `Acquire` operations.
+            /// - **Acquire**: Reads the current value and establishes happens-before
+            ///   with prior `Release` operations.
+            /// - **Release**: Writes the new value and makes all prior writes visible
+            ///   to subsequent `Acquire` operations.
             ///
             /// This is the standard choice for atomic exchange operations
             /// that both read and write.
@@ -241,11 +234,10 @@ macro_rules! impl_atomic_number {
             ///
             /// # Memory Ordering
             ///
-            /// - **Success**: Uses `AcqRel` ordering (both Acquire and
-            ///   Release) to synchronize with other threads.
-            /// - **Failure**: Uses `Acquire` ordering to observe the value
-            ///   returned by the failed CAS and any release it synchronizes
-            ///   with.
+            /// - **Success**: Uses `AcqRel` ordering (both Acquire and Release) to
+            ///   synchronize with other threads.
+            /// - **Failure**: Uses `Acquire` ordering to observe the value returned by
+            ///   the failed CAS and any release it synchronizes with.
             ///
             /// This is the standard CAS pattern: on success, we need
             /// Release to publish our write; on failure, Acquire can
@@ -464,8 +456,8 @@ macro_rules! impl_atomic_number {
             ///
             /// # Parameters
             ///
-            /// * `ordering` - The memory ordering used by the atomic
-            ///   read-modify-write operation.
+            /// * `ordering` - The memory ordering used by the atomic read-modify-write
+            ///   operation.
             ///
             /// # Returns
             ///
@@ -523,8 +515,8 @@ macro_rules! impl_atomic_number {
             ///
             /// # Parameters
             ///
-            /// * `ordering` - The memory ordering used by the atomic
-            ///   read-modify-write operation.
+            /// * `ordering` - The memory ordering used by the atomic read-modify-write
+            ///   operation.
             ///
             /// # Returns
             ///
@@ -592,8 +584,8 @@ macro_rules! impl_atomic_number {
             /// # Parameters
             ///
             /// * `delta` - The value to add.
-            /// * `ordering` - The memory ordering used by the atomic
-            ///   read-modify-write operation.
+            /// * `ordering` - The memory ordering used by the atomic read-modify-write
+            ///   operation.
             ///
             /// # Returns
             ///
@@ -656,8 +648,8 @@ macro_rules! impl_atomic_number {
             /// # Parameters
             ///
             /// * `delta` - The value to subtract.
-            /// * `ordering` - The memory ordering used by the atomic
-            ///   read-modify-write operation.
+            /// * `ordering` - The memory ordering used by the atomic read-modify-write
+            ///   operation.
             ///
             /// # Returns
             ///
@@ -887,8 +879,8 @@ macro_rules! impl_atomic_number {
             ///
             /// # Parameters
             ///
-            /// * `f` - A function that takes the current value and returns
-            ///   the new value.
+            /// * `f` - A function that takes the current value and returns the new
+            ///   value.
             ///
             /// # Returns
             ///
@@ -928,8 +920,8 @@ macro_rules! impl_atomic_number {
             ///
             /// # Parameters
             ///
-            /// * `f` - A function that takes the current value and returns
-            ///   the new value.
+            /// * `f` - A function that takes the current value and returns the new
+            ///   value.
             ///
             /// # Returns
             ///
@@ -970,8 +962,8 @@ macro_rules! impl_atomic_number {
             ///
             /// # Parameters
             ///
-            /// * `f` - A function that takes the current value and returns
-            ///   the new value, or `None` to leave the value unchanged.
+            /// * `f` - A function that takes the current value and returns the new
+            ///   value, or `None` to leave the value unchanged.
             ///
             /// # Returns
             ///
@@ -987,8 +979,8 @@ macro_rules! impl_atomic_number {
             /// use qubit_atomic::Atomic;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(3);")]
-            /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then_some(x + 1)), Some(3));
-            /// assert_eq!(atomic.load(), 4);
+            /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then_some(x + 1)),
+            /// Some(3)); assert_eq!(atomic.load(), 4);
             /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then_some(x + 1)), None);
             /// assert_eq!(atomic.load(), 4);
             /// ```
@@ -1015,8 +1007,8 @@ macro_rules! impl_atomic_number {
             ///
             /// # Parameters
             ///
-            /// * `f` - A function that takes the current value and returns
-            ///   the new value, or `None` to leave the value unchanged.
+            /// * `f` - A function that takes the current value and returns the new
+            ///   value, or `None` to leave the value unchanged.
             ///
             /// # Returns
             ///
@@ -1066,8 +1058,8 @@ macro_rules! impl_atomic_number {
             /// # Parameters
             ///
             /// * `x` - The value to accumulate with.
-            /// * `f` - A binary function that takes the current value and
-            ///   `x`, returning the new value.
+            /// * `f` - A binary function that takes the current value and `x`,
+            ///   returning the new value.
             ///
             /// # Returns
             ///
@@ -1109,8 +1101,8 @@ macro_rules! impl_atomic_number {
             /// # Parameters
             ///
             /// * `x` - The value to accumulate with.
-            /// * `f` - A binary function that takes the current value and
-            ///   `x`, returning the new value.
+            /// * `f` - A binary function that takes the current value and `x`,
+            ///   returning the new value.
             ///
             /// # Returns
             ///
@@ -1225,7 +1217,6 @@ macro_rules! impl_atomic_number {
             /// memory ordering.
             ///
             /// # Returns
-            ///
             #[doc = concat!("A reference to the underlying backend atomic type `", stringify!($inner_type), "`.")]
             ///
             /// # Examples
