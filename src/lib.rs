@@ -88,7 +88,6 @@ pub use atomic::AtomicSignedCount;
 mod tests;
 
 #[cfg(test)]
-#[path = "markdown_fences.rs"]
 mod markdown_fences;
 
 #[cfg(doctest)]

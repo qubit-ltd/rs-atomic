@@ -7,10 +7,10 @@
 // =============================================================================
 
 use loom::model;
+use loom::sync::Arc;
 use loom::sync::atomic::AtomicBool;
 use loom::sync::atomic::AtomicUsize;
 use loom::sync::atomic::Ordering;
-use loom::sync::Arc;
 use loom::thread::spawn;
 use loom::thread::yield_now;
 
@@ -23,9 +23,7 @@ struct CountPublicationState {
 fn decrement_once(counter: &AtomicUsize) -> usize {
     let mut current = counter.load(Ordering::Acquire);
     loop {
-        let next = current
-            .checked_sub(1)
-            .expect("count must remain nonnegative");
+        let next = current.checked_sub(1).expect("count must remain nonnegative");
         match counter.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => return next,
             Err(actual) => current = actual,

@@ -29,10 +29,10 @@ use arc_swap::Guard;
 /// A compare-set consumes its candidate `Arc` on either result; on failure the
 /// candidate is dropped as the call returns. A displaced value can be destroyed
 /// after the new pointer has been published, so a destructor panic can unwind
-/// after the operation has committed. Update callbacks compute candidates before
-/// CAS; a callback panic leaves that attempt uncommitted, and contention can
-/// invoke the callback again. Returned `Arc`s and guards keep snapshots alive
-/// for their ownership or guard lifetime.
+/// after the operation has committed. Update callbacks compute candidates
+/// before CAS; a callback panic leaves that attempt uncommitted, and contention
+/// can invoke the callback again. Returned `Arc`s and guards keep snapshots
+/// alive for their ownership or guard lifetime.
 ///
 /// # Implementation Details
 ///

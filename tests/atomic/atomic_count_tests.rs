@@ -219,9 +219,7 @@ fn test_concurrent_inc() {
     }
 
     for handle in handles {
-        handle
-            .join()
-            .expect("counter increment thread should not panic");
+        handle.join().expect("counter increment thread should not panic");
     }
 
     assert_eq!(counter.get(), THREAD_COUNT * ITERATIONS);
@@ -239,11 +237,7 @@ fn test_concurrent_inc_returns_linearized_values() {
 
     let mut results = handles
         .into_iter()
-        .map(|handle| {
-            handle
-                .join()
-                .expect("counter increment thread should not panic")
-        })
+        .map(|handle| handle.join().expect("counter increment thread should not panic"))
         .collect::<Vec<_>>();
     results.sort_unstable();
 
@@ -263,11 +257,7 @@ fn test_concurrent_try_dec_from_one_has_one_success() {
 
     let mut results = handles
         .into_iter()
-        .map(|handle| {
-            handle
-                .join()
-                .expect("counter decrement thread should not panic")
-        })
+        .map(|handle| handle.join().expect("counter decrement thread should not panic"))
         .collect::<Vec<_>>();
     results.sort_unstable();
 
@@ -287,19 +277,12 @@ fn test_concurrent_try_dec_from_two_has_one_zero_transition() {
 
     let mut results = handles
         .into_iter()
-        .map(|handle| {
-            handle
-                .join()
-                .expect("counter decrement thread should not panic")
-        })
+        .map(|handle| handle.join().expect("counter decrement thread should not panic"))
         .collect::<Vec<_>>();
     results.sort_unstable();
 
     assert_eq!(results, [Some(0), Some(1)]);
-    assert_eq!(
-        results.iter().filter(|result| **result == Some(0)).count(),
-        1
-    );
+    assert_eq!(results.iter().filter(|result| **result == Some(0)).count(), 1);
     assert_eq!(counter.get(), 0);
 }
 
@@ -321,9 +304,7 @@ fn test_concurrent_dec_to_zero() {
     }
 
     for handle in handles {
-        handle
-            .join()
-            .expect("counter decrement thread should not panic");
+        handle.join().expect("counter decrement thread should not panic");
     }
 
     assert_eq!(counter.get(), 0);

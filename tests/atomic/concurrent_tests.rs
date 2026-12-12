@@ -107,9 +107,7 @@ fn test_concurrent_swap() {
 
     for i in 1..=WRITES {
         let atomic = atomic.clone();
-        let handle = thread::spawn(move || {
-            atomic.swap(i as i32)
-        });
+        let handle = thread::spawn(move || atomic.swap(i as i32));
         handles.push(handle);
     }
 

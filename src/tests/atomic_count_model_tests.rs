@@ -10,9 +10,9 @@ use std::cell::Cell;
 use std::sync::atomic::Ordering;
 
 use loom::model;
+use loom::sync::Arc as LoomArc;
 use loom::sync::atomic::AtomicUsize as LoomAtomicUsize;
 use loom::sync::atomic::Ordering as LoomOrdering;
-use loom::sync::Arc as LoomArc;
 use loom::thread::spawn as loom_spawn;
 
 use crate::atomic::atomic_count::try_update_atomic_count_with_ordering;
@@ -31,12 +31,7 @@ fn loom_increment_once(counter: &LoomAtomicUsize) -> usize {
         |current, next, success, failure| {
             assert_eq!(success, Ordering::AcqRel);
             assert_eq!(failure, Ordering::Acquire);
-            counter.compare_exchange_weak(
-                current,
-                next,
-                LoomOrdering::AcqRel,
-                LoomOrdering::Acquire,
-            )
+            counter.compare_exchange_weak(current, next, LoomOrdering::AcqRel, LoomOrdering::Acquire)
         },
         |current| current.checked_add(1),
     )
@@ -52,12 +47,7 @@ fn loom_decrement_once(counter: &LoomAtomicUsize) -> Option<usize> {
         |current, next, success, failure| {
             assert_eq!(success, Ordering::AcqRel);
             assert_eq!(failure, Ordering::Acquire);
-            counter.compare_exchange_weak(
-                current,
-                next,
-                LoomOrdering::AcqRel,
-                LoomOrdering::Acquire,
-            )
+            counter.compare_exchange_weak(current, next, LoomOrdering::AcqRel, LoomOrdering::Acquire)
         },
         |current| current.checked_sub(1),
     )
@@ -115,11 +105,7 @@ fn test_weak_cas_failure_recomputes_same_input_then_returns_committed_value() {
             assert_eq!((current, next), (1, 2));
             assert_eq!(success, Ordering::AcqRel);
             assert_eq!(failure, Ordering::Acquire);
-            if cas_calls == 1 {
-                Err(current)
-            } else {
-                Ok(current)
-            }
+            if cas_calls == 1 { Err(current) } else { Ok(current) }
         },
         |current| {
             update_inputs.push(current);
@@ -142,12 +128,8 @@ fn test_loom_competing_increments_return_linearized_values() {
         let second = loom_spawn(move || loom_increment_once(&second_counter));
 
         let mut results = [
-            first
-                .join()
-                .expect("first increment thread should not panic"),
-            second
-                .join()
-                .expect("second increment thread should not panic"),
+            first.join().expect("first increment thread should not panic"),
+            second.join().expect("second increment thread should not panic"),
         ];
         results.sort_unstable();
 
@@ -166,12 +148,8 @@ fn test_loom_competing_decrements_from_one_have_exact_results() {
         let second = loom_spawn(move || loom_decrement_once(&second_counter));
 
         let mut results = [
-            first
-                .join()
-                .expect("first decrement thread should not panic"),
-            second
-                .join()
-                .expect("second decrement thread should not panic"),
+            first.join().expect("first decrement thread should not panic"),
+            second.join().expect("second decrement thread should not panic"),
         ];
         results.sort_unstable();
 
@@ -217,10 +195,7 @@ fn test_loom_competing_decrements_from_two_publish_zero_transition() {
         observer.join().expect("observer thread should not panic");
 
         assert_eq!(results, [Some(0), Some(1)]);
-        assert_eq!(
-            results.iter().filter(|result| **result == Some(0)).count(),
-            1
-        );
+        assert_eq!(results.iter().filter(|result| **result == Some(0)).count(), 1);
         assert_eq!(state.counter.load(LoomOrdering::Acquire), 0);
     });
 }
