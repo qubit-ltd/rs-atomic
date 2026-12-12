@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::thread;
 
 use qubit_atomic::AtomicSignedCount;
+use qubit_atomic::RmwOrder;
 
 #[test]
 fn test_constructors_traits_and_sign_checks() {
@@ -38,6 +39,99 @@ fn test_checked_arithmetic_accepts_negative_delta_and_reports_observation() {
 }
 
 #[test]
+fn test_signed_count_rmw_views_return_committed_values_for_arithmetic() {
+    let count = AtomicSignedCount::new(5);
+    assert_eq!(count.inc(), 6);
+    assert_eq!(count.dec(), 5);
+    assert_eq!(count.add(-3), 2);
+    assert_eq!(count.sub(-2), 4);
+    assert_eq!(count.load(), 4);
+
+    let count = AtomicSignedCount::new(5);
+    let view = count.relaxed();
+    assert_eq!(view.inc(), 6);
+    assert_eq!(view.dec(), 5);
+    assert_eq!(view.add(-3), 2);
+    assert_eq!(view.sub(-2), 4);
+    assert_eq!(count.load(), 4);
+
+    let count = AtomicSignedCount::new(5);
+    let view = count.seq_cst();
+    assert_eq!(view.inc(), 6);
+    assert_eq!(view.dec(), 5);
+    assert_eq!(view.add(-3), 2);
+    assert_eq!(view.sub(-2), 4);
+    assert_eq!(count.load(), 4);
+
+    let count = AtomicSignedCount::new(5);
+    let view = count.rmw(RmwOrder::AcqRel);
+    assert_eq!(view.inc(), 6);
+    assert_eq!(view.dec(), 5);
+    assert_eq!(view.add(-3), 2);
+    assert_eq!(view.sub(-2), 4);
+    assert_eq!(count.load(), 4);
+}
+
+#[test]
+fn test_signed_count_rmw_views_check_arithmetic_and_preserve_state_on_rejection() {
+    for view_kind in 0..4 {
+        let count = AtomicSignedCount::new(isize::MAX);
+        let increment = match view_kind {
+            0 => count.try_inc(),
+            1 => count.relaxed().try_inc(),
+            2 => count.seq_cst().try_inc(),
+            _ => count.rmw(RmwOrder::SeqCst).try_inc(),
+        };
+        assert_eq!(increment, Err(isize::MAX));
+        assert_eq!(count.load(), isize::MAX);
+
+        let count = AtomicSignedCount::new(isize::MIN);
+        let decrement = match view_kind {
+            0 => count.try_dec(),
+            1 => count.relaxed().try_dec(),
+            2 => count.seq_cst().try_dec(),
+            _ => count.rmw(RmwOrder::Release).try_dec(),
+        };
+        assert_eq!(decrement, Err(isize::MIN));
+        assert_eq!(count.load(), isize::MIN);
+
+        let count = AtomicSignedCount::new(4);
+        let added = match view_kind {
+            0 => count.try_add(-3),
+            1 => count.relaxed().try_add(-3),
+            2 => count.seq_cst().try_add(-3),
+            _ => count.rmw(RmwOrder::AcqRel).try_add(-3),
+        };
+        assert_eq!(added, Ok(1));
+        let subtracted = match view_kind {
+            0 => count.try_sub(-2),
+            1 => count.relaxed().try_sub(-2),
+            2 => count.seq_cst().try_sub(-2),
+            _ => count.rmw(RmwOrder::AcqRel).try_sub(-2),
+        };
+        assert_eq!(subtracted, Ok(3));
+        assert_eq!(count.load(), 3);
+
+        let overflow = match view_kind {
+            0 => count.try_add(isize::MAX),
+            1 => count.relaxed().try_add(isize::MAX),
+            2 => count.seq_cst().try_add(isize::MAX),
+            _ => count.rmw(RmwOrder::Relaxed).try_add(isize::MAX),
+        };
+        assert_eq!(overflow, Err(3));
+        assert_eq!(count.load(), 3);
+        let underflow = match view_kind {
+            0 => count.try_sub(isize::MIN),
+            1 => count.relaxed().try_sub(isize::MIN),
+            2 => count.seq_cst().try_sub(isize::MIN),
+            _ => count.rmw(RmwOrder::Release).try_sub(isize::MIN),
+        };
+        assert_eq!(underflow, Err(3));
+        assert_eq!(count.load(), 3);
+    }
+}
+
+#[test]
 fn test_panicking_boundaries_leave_value_unchanged() {
     for (start, run) in [(isize::MAX, 0usize), (isize::MIN, 1usize)] {
         let c = AtomicSignedCount::new(start);
@@ -45,6 +139,22 @@ fn test_panicking_boundaries_leave_value_unchanged() {
         assert!(result.is_err());
         assert_eq!(c.load(), start);
     }
+
+    let count = AtomicSignedCount::new(isize::MAX);
+    assert!(std::panic::catch_unwind(|| count.seq_cst().inc()).is_err());
+    assert_eq!(count.load(), isize::MAX);
+
+    let count = AtomicSignedCount::new(isize::MIN);
+    assert!(std::panic::catch_unwind(|| count.rmw(RmwOrder::AcqRel).dec()).is_err());
+    assert_eq!(count.load(), isize::MIN);
+
+    let count = AtomicSignedCount::new(isize::MAX);
+    assert!(std::panic::catch_unwind(|| count.relaxed().add(1)).is_err());
+    assert_eq!(count.load(), isize::MAX);
+
+    let count = AtomicSignedCount::new(isize::MIN);
+    assert!(std::panic::catch_unwind(|| count.rmw(RmwOrder::Relaxed).sub(1)).is_err());
+    assert_eq!(count.load(), isize::MIN);
 }
 
 #[test]

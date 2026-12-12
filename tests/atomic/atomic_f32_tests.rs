@@ -112,6 +112,34 @@ fn test_sub() {
 }
 
 #[test]
+fn test_rmw_add_sub_return_old_and_committed_values() {
+    let atomic = Atomic::<f32>::new(10.0);
+
+    assert_eq!(atomic.relaxed().fetch_add(2.5), 10.0);
+    assert_eq!(atomic.load(), 12.5);
+    assert_eq!(atomic.relaxed().fetch_sub(1.5), 12.5);
+    assert_eq!(atomic.load(), 11.0);
+    assert_eq!(atomic.relaxed().add_and_get(2.0), 13.0);
+    assert_eq!(atomic.load(), 13.0);
+    assert_eq!(atomic.relaxed().sub_and_get(3.0), 10.0);
+    assert_eq!(atomic.load(), 10.0);
+}
+
+#[test]
+fn test_try_update_and_get_commits_or_preserves_value() {
+    let atomic = Atomic::<f32>::new(12.0);
+
+    assert_eq!(atomic.try_update_and_get(|current| Some(current + 1.0)), Ok(13.0));
+    assert_eq!(atomic.load(), 13.0);
+    assert_eq!(atomic.try_update_and_get(|_| None), Err(13.0));
+    assert_eq!(atomic.load(), 13.0);
+    assert_eq!(atomic.try_update_and_get(|current| Some(current * 2.0)), Ok(26.0));
+    assert_eq!(atomic.load(), 26.0);
+    assert_eq!(atomic.try_update_and_get(|_| None), Err(26.0));
+    assert_eq!(atomic.load(), 26.0);
+}
+
+#[test]
 fn test_get_and_update() {
     let atomic = Atomic::<f32>::new(10.0);
     let old = atomic.fetch_update(|x| x * 2.0);

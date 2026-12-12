@@ -59,3 +59,13 @@ fn test_integer_rmw_view_matches_default_return_direction() {
     assert_eq!(bits.relaxed().fetch_max(15), 8);
     assert_eq!(bits.load(), 15);
 }
+
+#[test]
+fn test_integer_rmw_increment_and_decrement_return_committed_value() {
+    let value = Atomic::<i32>::new(40);
+
+    assert_eq!(value.relaxed().inc_and_get(), 41);
+    assert_eq!(value.load(), 41);
+    assert_eq!(value.relaxed().dec_and_get(), 40);
+    assert_eq!(value.load(), 40);
+}

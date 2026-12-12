@@ -1113,3 +1113,66 @@ impl AtomicNumberOps for AtomicF32Backend {
 
 /// Alias for [`crate::Atomic<f32>`].
 pub type AtomicF32 = crate::Atomic<f32>;
+
+#[cfg(test)]
+mod tests {
+    use super::AtomicF32Backend;
+    use crate::atomic::atomic_number_ops::AtomicNumberOps;
+    use crate::atomic::atomic_ops::AtomicOps;
+
+    #[test]
+    fn test_atomic_ops_adapter_preserves_float_bits_and_update_results() {
+        let stored_nan = f32::from_bits(0x7fc0_0011);
+        let other_nan = f32::from_bits(0x7fc0_0022);
+        let atomic = AtomicF32Backend::new(stored_nan);
+
+        let mismatch = <AtomicF32Backend as AtomicOps>::compare_set(&atomic, other_nan, 1.0);
+        assert_eq!(mismatch.unwrap_err().to_bits(), stored_nan.to_bits());
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            stored_nan.to_bits()
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::compare_set(&atomic, stored_nan, 2.0),
+            Ok(())
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::try_update(&atomic, |value| (value == 2.0).then_some(3.0)),
+            Some(2.0)
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::try_update_and_get(&atomic, |_| None),
+            None
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            3.0_f32.to_bits()
+        );
+
+        assert_eq!(<AtomicF32Backend as AtomicNumberOps>::fetch_add(&atomic, 0.5), 3.0);
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::update_and_get(&atomic, |value| value * 2.0),
+            7.0
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            7.0_f32.to_bits()
+        );
+
+        assert_eq!(<AtomicF32Backend as AtomicNumberOps>::fetch_sub(&atomic, 2.0), 7.0);
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            5.0_f32.to_bits()
+        );
+        assert_eq!(<AtomicF32Backend as AtomicNumberOps>::fetch_mul(&atomic, 3.0), 5.0);
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            15.0_f32.to_bits()
+        );
+        assert_eq!(<AtomicF32Backend as AtomicNumberOps>::fetch_div(&atomic, 5.0), 15.0);
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            3.0_f32.to_bits()
+        );
+    }
+}

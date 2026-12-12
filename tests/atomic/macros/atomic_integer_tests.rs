@@ -16,6 +16,107 @@ macro_rules! test_atomic_integer {
 
             use qubit_atomic::Atomic;
 
+            #[test]
+            fn test_checked_integer_updates_return_old_or_new_and_reject_overflow() {
+                let atomic = Atomic::<$value_type>::new(10);
+                assert_eq!(atomic.try_fetch_inc(), Ok(10));
+                assert_eq!(atomic.load(), 11);
+                assert_eq!(atomic.try_fetch_add(4), Ok(11));
+                assert_eq!(atomic.load(), 15);
+                assert_eq!(atomic.try_fetch_sub(3), Ok(15));
+                assert_eq!(atomic.load(), 12);
+                assert_eq!(atomic.try_fetch_dec(), Ok(12));
+                assert_eq!(atomic.load(), 11);
+
+                assert_eq!(atomic.try_add_and_get(4), Ok(15));
+                assert_eq!(atomic.try_sub_and_get(3), Ok(12));
+                assert_eq!(atomic.try_inc_and_get(), Ok(13));
+                assert_eq!(atomic.try_dec_and_get(), Ok(12));
+                assert_eq!(atomic.load(), 12);
+
+                let maxed = Atomic::<$value_type>::new(<$value_type>::MAX);
+                assert_eq!(maxed.try_fetch_inc(), Err(<$value_type>::MAX));
+                assert_eq!(maxed.try_fetch_add(1), Err(<$value_type>::MAX));
+                assert_eq!(maxed.try_add_and_get(1), Err(<$value_type>::MAX));
+                assert_eq!(maxed.try_inc_and_get(), Err(<$value_type>::MAX));
+                assert_eq!(maxed.load(), <$value_type>::MAX);
+
+                let mined = Atomic::<$value_type>::new(<$value_type>::MIN);
+                assert_eq!(mined.try_fetch_dec(), Err(<$value_type>::MIN));
+                assert_eq!(mined.try_fetch_sub(1), Err(<$value_type>::MIN));
+                assert_eq!(mined.try_sub_and_get(1), Err(<$value_type>::MIN));
+                assert_eq!(mined.try_dec_and_get(), Err(<$value_type>::MIN));
+                assert_eq!(mined.load(), <$value_type>::MIN);
+            }
+
+            #[test]
+            fn test_rmw_checked_and_saturating_sub_updates() {
+                let atomic = Atomic::<$value_type>::new(10);
+                assert_eq!(atomic.relaxed().try_fetch_inc(), Ok(10));
+                assert_eq!(atomic.load(), 11);
+                assert_eq!(atomic.relaxed().try_sub_and_get(3), Ok(8));
+                assert_eq!(atomic.load(), 8);
+                assert_eq!(atomic.relaxed().try_inc_and_get(), Ok(9));
+                assert_eq!(atomic.relaxed().try_dec_and_get(), Ok(8));
+                assert_eq!(atomic.relaxed().fetch_saturating_sub(1), 8);
+                assert_eq!(atomic.load(), 7);
+
+                let atomic = Atomic::<$value_type>::new(<$value_type>::MIN);
+                assert_eq!(atomic.relaxed().fetch_saturating_sub(1), <$value_type>::MIN);
+                assert_eq!(atomic.load(), <$value_type>::MIN);
+                assert_eq!(atomic.relaxed().try_fetch_dec(), Err(<$value_type>::MIN));
+                assert_eq!(atomic.relaxed().try_sub_and_get(1), Err(<$value_type>::MIN));
+                assert_eq!(atomic.load(), <$value_type>::MIN);
+            }
+
+            #[test]
+            fn test_bounded_increment_and_decrement_default_and_rmw_paths() {
+                let atomic = Atomic::<$value_type>::new(10);
+                assert_eq!(atomic.try_fetch_inc_up_to(11), Ok(10));
+                assert_eq!(atomic.load(), 11);
+                assert_eq!(atomic.try_fetch_inc_up_to(11), Err(11));
+                assert_eq!(atomic.load(), 11);
+                assert_eq!(atomic.try_fetch_dec_down_to(10), Ok(11));
+                assert_eq!(atomic.load(), 10);
+                assert_eq!(atomic.try_fetch_dec_down_to(10), Err(10));
+                assert_eq!(atomic.load(), 10);
+
+                assert_eq!(atomic.relaxed().try_fetch_inc_up_to(11), Ok(10));
+                assert_eq!(atomic.load(), 11);
+                assert_eq!(atomic.relaxed().try_fetch_inc_up_to(11), Err(11));
+                assert_eq!(atomic.load(), 11);
+                assert_eq!(atomic.relaxed().try_fetch_dec_down_to(10), Ok(11));
+                assert_eq!(atomic.load(), 10);
+                assert_eq!(atomic.relaxed().try_fetch_dec_down_to(10), Err(10));
+                assert_eq!(atomic.load(), 10);
+            }
+
+            #[test]
+            fn test_rmw_wrapping_and_new_value_integer_operations() {
+                let atomic = Atomic::<$value_type>::new(<$value_type>::MAX);
+                assert_eq!(atomic.relaxed().fetch_inc(), <$value_type>::MAX);
+                assert_eq!(atomic.load(), <$value_type>::MIN);
+                assert_eq!(atomic.relaxed().fetch_add(2), <$value_type>::MIN);
+                assert_eq!(atomic.load(), <$value_type>::MIN.wrapping_add(2));
+                assert_eq!(atomic.relaxed().inc_and_get(), <$value_type>::MIN.wrapping_add(3));
+                assert_eq!(atomic.load(), <$value_type>::MIN.wrapping_add(3));
+                assert_eq!(atomic.relaxed().fetch_sub(5), <$value_type>::MIN.wrapping_add(3));
+                assert_eq!(atomic.load(), <$value_type>::MIN.wrapping_sub(2));
+                assert_eq!(atomic.relaxed().dec_and_get(), <$value_type>::MIN.wrapping_sub(3));
+                assert_eq!(atomic.load(), <$value_type>::MIN.wrapping_sub(3));
+            }
+
+            #[test]
+            fn test_rmw_bitwise_and_or_not_return_old_and_commit_new_bits() {
+                let atomic = Atomic::<$value_type>::new(0b1100);
+                assert_eq!(atomic.relaxed().fetch_and(0b1010), 0b1100);
+                assert_eq!(atomic.load(), 0b1000);
+                assert_eq!(atomic.relaxed().fetch_or(0b0011), 0b1000);
+                assert_eq!(atomic.load(), 0b1011);
+                assert_eq!(atomic.relaxed().fetch_not(), 0b1011);
+                assert_eq!(atomic.load(), !0b1011);
+            }
+
             /// Retries weak compare-and-set after spurious failures, up to a fixed
             /// limit.
             fn compare_set_weak_until_success(atomic: &Atomic<$value_type>, current: $value_type, new: $value_type) {

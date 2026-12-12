@@ -11,6 +11,7 @@ use std::thread;
 
 use qubit_atomic::AtomicCount;
 use qubit_atomic::AtomicSignedCount;
+use qubit_atomic::RmwOrder;
 
 #[test]
 fn test_constructors_traits_and_load_orders() {
@@ -37,6 +38,223 @@ fn test_checked_and_bounded_operations_return_new_or_observed_value() {
     assert_eq!(c.try_add_up_to(0, 0), Ok(0));
     assert_eq!(c.try_inc_up_to(usize::MAX), Ok(1));
     assert_eq!(AtomicCount::new(usize::MAX).try_add(1), Err(usize::MAX));
+}
+
+#[test]
+fn test_count_rmw_views_return_committed_values_for_arithmetic() {
+    let count = AtomicCount::new(5);
+    assert_eq!(count.inc(), 6);
+    assert_eq!(count.dec(), 5);
+    assert_eq!(count.add(3), 8);
+    assert_eq!(count.sub(2), 6);
+    assert_eq!(count.load(), 6);
+
+    let count = AtomicCount::new(5);
+    let view = count.relaxed();
+    assert_eq!(view.inc(), 6);
+    assert_eq!(view.dec(), 5);
+    assert_eq!(view.add(3), 8);
+    assert_eq!(view.sub(2), 6);
+    assert_eq!(count.load(), 6);
+
+    let count = AtomicCount::new(5);
+    let view = count.seq_cst();
+    assert_eq!(view.inc(), 6);
+    assert_eq!(view.dec(), 5);
+    assert_eq!(view.add(3), 8);
+    assert_eq!(view.sub(2), 6);
+    assert_eq!(count.load(), 6);
+
+    let count = AtomicCount::new(5);
+    let view = count.rmw(RmwOrder::AcqRel);
+    assert_eq!(view.inc(), 6);
+    assert_eq!(view.dec(), 5);
+    assert_eq!(view.add(3), 8);
+    assert_eq!(view.sub(2), 6);
+    assert_eq!(count.load(), 6);
+}
+
+#[test]
+fn test_count_rmw_views_check_arithmetic_and_preserve_state_on_rejection() {
+    for make_view in [0u8, 1, 2, 3] {
+        let count = AtomicCount::new(usize::MAX);
+        let result = match make_view {
+            0 => count.try_inc(),
+            1 => count.relaxed().try_inc(),
+            2 => count.seq_cst().try_inc(),
+            _ => count.rmw(RmwOrder::SeqCst).try_inc(),
+        };
+        assert_eq!(result, Err(usize::MAX));
+        assert_eq!(count.load(), usize::MAX);
+
+        let count = AtomicCount::new(4);
+        let added = match make_view {
+            0 => count.try_add(3),
+            1 => count.relaxed().try_add(3),
+            2 => count.seq_cst().try_add(3),
+            _ => count.rmw(RmwOrder::Relaxed).try_add(3),
+        };
+        assert_eq!(added, Ok(7));
+        let subtracted = match make_view {
+            0 => count.try_sub(2),
+            1 => count.relaxed().try_sub(2),
+            2 => count.seq_cst().try_sub(2),
+            _ => count.rmw(RmwOrder::Relaxed).try_sub(2),
+        };
+        assert_eq!(subtracted, Ok(5));
+        let rejected_add = match make_view {
+            0 => count.try_add(usize::MAX),
+            1 => count.relaxed().try_add(usize::MAX),
+            2 => count.seq_cst().try_add(usize::MAX),
+            _ => count.rmw(RmwOrder::Relaxed).try_add(usize::MAX),
+        };
+        assert_eq!(rejected_add, Err(5));
+        assert_eq!(count.load(), 5);
+        let rejected_sub = match make_view {
+            0 => count.try_sub(6),
+            1 => count.relaxed().try_sub(6),
+            2 => count.seq_cst().try_sub(6),
+            _ => count.rmw(RmwOrder::Relaxed).try_sub(6),
+        };
+        assert_eq!(rejected_sub, Err(5));
+        assert_eq!(count.load(), 5);
+
+        let count = AtomicCount::zero();
+        let rejected = match make_view {
+            0 => count.try_dec(),
+            1 => count.relaxed().try_dec(),
+            2 => count.seq_cst().try_dec(),
+            _ => count.rmw(RmwOrder::Release).try_dec(),
+        };
+        assert_eq!(rejected, Err(0));
+        assert_eq!(count.load(), 0);
+    }
+}
+
+#[test]
+fn test_count_rmw_bounded_batch_operations_include_endpoints_and_zero_delta() {
+    for view_kind in 0..4 {
+        let count = AtomicCount::new(4);
+        let at_limit = match view_kind {
+            0 => count.try_inc_up_to(5),
+            1 => count.relaxed().try_inc_up_to(5),
+            2 => count.seq_cst().try_inc_up_to(5),
+            _ => count.rmw(RmwOrder::AcqRel).try_inc_up_to(5),
+        };
+        assert_eq!(at_limit, Ok(5));
+        let rejected = match view_kind {
+            0 => count.try_inc_up_to(5),
+            1 => count.relaxed().try_inc_up_to(5),
+            2 => count.seq_cst().try_inc_up_to(5),
+            _ => count.rmw(RmwOrder::AcqRel).try_inc_up_to(5),
+        };
+        assert_eq!(rejected, Err(5));
+        assert_eq!(count.load(), 5);
+
+        let count = AtomicCount::new(3);
+        let at_floor = match view_kind {
+            0 => count.try_dec_down_to(2),
+            1 => count.relaxed().try_dec_down_to(2),
+            2 => count.seq_cst().try_dec_down_to(2),
+            _ => count.rmw(RmwOrder::Release).try_dec_down_to(2),
+        };
+        assert_eq!(at_floor, Ok(2));
+        let rejected = match view_kind {
+            0 => count.try_dec_down_to(2),
+            1 => count.relaxed().try_dec_down_to(2),
+            2 => count.seq_cst().try_dec_down_to(2),
+            _ => count.rmw(RmwOrder::Release).try_dec_down_to(2),
+        };
+        assert_eq!(rejected, Err(2));
+        assert_eq!(count.load(), 2);
+
+        let count = AtomicCount::new(7);
+        let at_limit = match view_kind {
+            0 => count.try_add_up_to(3, 10),
+            1 => count.relaxed().try_add_up_to(3, 10),
+            2 => count.seq_cst().try_add_up_to(3, 10),
+            _ => count.rmw(RmwOrder::AcqRel).try_add_up_to(3, 10),
+        };
+        assert_eq!(at_limit, Ok(10));
+        let zero_delta = match view_kind {
+            0 => count.try_add_up_to(0, 10),
+            1 => count.relaxed().try_add_up_to(0, 10),
+            2 => count.seq_cst().try_add_up_to(0, 10),
+            _ => count.rmw(RmwOrder::AcqRel).try_add_up_to(0, 10),
+        };
+        assert_eq!(zero_delta, Ok(10));
+        let above_limit = match view_kind {
+            0 => count.try_add_up_to(1, 10),
+            1 => count.relaxed().try_add_up_to(1, 10),
+            2 => count.seq_cst().try_add_up_to(1, 10),
+            _ => count.rmw(RmwOrder::AcqRel).try_add_up_to(1, 10),
+        };
+        assert_eq!(above_limit, Err(10));
+        assert_eq!(count.load(), 10);
+
+        let count = AtomicCount::new(5);
+        let at_floor = match view_kind {
+            0 => count.try_sub_down_to(3, 2),
+            1 => count.relaxed().try_sub_down_to(3, 2),
+            2 => count.seq_cst().try_sub_down_to(3, 2),
+            _ => count.rmw(RmwOrder::Release).try_sub_down_to(3, 2),
+        };
+        assert_eq!(at_floor, Ok(2));
+        let zero_delta = match view_kind {
+            0 => count.try_sub_down_to(0, 2),
+            1 => count.relaxed().try_sub_down_to(0, 2),
+            2 => count.seq_cst().try_sub_down_to(0, 2),
+            _ => count.rmw(RmwOrder::Release).try_sub_down_to(0, 2),
+        };
+        assert_eq!(zero_delta, Ok(2));
+        let below_floor = match view_kind {
+            0 => count.try_sub_down_to(1, 2),
+            1 => count.relaxed().try_sub_down_to(1, 2),
+            2 => count.seq_cst().try_sub_down_to(1, 2),
+            _ => count.rmw(RmwOrder::Release).try_sub_down_to(1, 2),
+        };
+        assert_eq!(below_floor, Err(2));
+        assert_eq!(count.load(), 2);
+
+        let overflow = AtomicCount::new(usize::MAX - 1);
+        let result = match view_kind {
+            0 => overflow.try_add_up_to(2, usize::MAX),
+            1 => overflow.relaxed().try_add_up_to(2, usize::MAX),
+            2 => overflow.seq_cst().try_add_up_to(2, usize::MAX),
+            _ => overflow.rmw(RmwOrder::SeqCst).try_add_up_to(2, usize::MAX),
+        };
+        assert_eq!(result, Err(usize::MAX - 1));
+        assert_eq!(overflow.load(), usize::MAX - 1);
+
+        let underflow = AtomicCount::new(1);
+        let result = match view_kind {
+            0 => underflow.try_sub_down_to(2, 0),
+            1 => underflow.relaxed().try_sub_down_to(2, 0),
+            2 => underflow.seq_cst().try_sub_down_to(2, 0),
+            _ => underflow.rmw(RmwOrder::SeqCst).try_sub_down_to(2, 0),
+        };
+        assert_eq!(result, Err(1));
+        assert_eq!(underflow.load(), 1);
+    }
+}
+
+#[test]
+fn test_count_rmw_panics_at_arithmetic_boundaries_without_writing() {
+    let count = AtomicCount::new(usize::MAX);
+    assert!(std::panic::catch_unwind(|| count.seq_cst().inc()).is_err());
+    assert_eq!(count.load(), usize::MAX);
+
+    let count = AtomicCount::new(0);
+    assert!(std::panic::catch_unwind(|| count.rmw(RmwOrder::AcqRel).dec()).is_err());
+    assert_eq!(count.load(), 0);
+
+    let count = AtomicCount::new(usize::MAX);
+    assert!(std::panic::catch_unwind(|| count.relaxed().add(1)).is_err());
+    assert_eq!(count.load(), usize::MAX);
+
+    let count = AtomicCount::zero();
+    assert!(std::panic::catch_unwind(|| count.rmw(RmwOrder::Relaxed).sub(1)).is_err());
+    assert_eq!(count.load(), 0);
 }
 
 #[test]

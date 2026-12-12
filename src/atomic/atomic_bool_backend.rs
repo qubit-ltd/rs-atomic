@@ -1122,3 +1122,66 @@ impl AtomicOps for AtomicBoolBackend {
 
 /// Alias for [`crate::Atomic<bool>`].
 pub type AtomicBool = crate::Atomic<bool>;
+
+#[cfg(test)]
+mod tests {
+    use super::AtomicBoolBackend;
+    use crate::atomic::atomic_ops::AtomicOps;
+
+    #[test]
+    fn test_atomic_ops_adapter_returns_observed_values_and_respects_rejection() {
+        let atomic = AtomicBoolBackend::new(false);
+
+        assert_eq!(
+            <AtomicBoolBackend as AtomicOps>::compare_set(&atomic, true, true),
+            Err(false)
+        );
+        assert!(!<AtomicBoolBackend as AtomicOps>::load(&atomic));
+        assert_eq!(
+            <AtomicBoolBackend as AtomicOps>::compare_set(&atomic, false, true),
+            Ok(())
+        );
+        assert!(<AtomicBoolBackend as AtomicOps>::fetch_update(&atomic, |value| !value));
+        assert!(!<AtomicBoolBackend as AtomicOps>::load(&atomic));
+
+        assert_eq!(<AtomicBoolBackend as AtomicOps>::try_update(&atomic, |_| None), None);
+        assert!(!<AtomicBoolBackend as AtomicOps>::load(&atomic));
+        assert_eq!(
+            <AtomicBoolBackend as AtomicOps>::try_update_and_get(&atomic, |_| Some(true)),
+            Some(true)
+        );
+        assert!(!<AtomicBoolBackend as AtomicOps>::update_and_get(&atomic, |value| {
+            !value
+        }));
+        assert!(!<AtomicBoolBackend as AtomicOps>::load(&atomic));
+    }
+
+    #[test]
+    fn test_boolean_backend_setters_and_conditional_updates_preserve_contracts() {
+        let atomic = AtomicBoolBackend::new(false);
+        assert!(!atomic.fetch_set());
+        assert!(atomic.load());
+        assert!(atomic.fetch_clear());
+        assert!(!atomic.load());
+        assert!(!atomic.fetch_not());
+        assert!(atomic.load());
+
+        assert_eq!(atomic.set_if_true(false), Ok(()));
+        assert!(!atomic.load());
+        assert_eq!(atomic.set_if_true(true), Err(false));
+        assert!(!atomic.load());
+        assert_eq!(atomic.set_if_false(true), Ok(()));
+        assert!(atomic.load());
+        assert_eq!(atomic.set_if_false(false), Err(true));
+        assert!(atomic.load());
+
+        assert_eq!(atomic.try_update(|value| Some(!value)), Some(true));
+        assert!(!atomic.load());
+        assert_eq!(atomic.try_update(|_| None), None);
+        assert!(!atomic.load());
+        assert_eq!(atomic.try_update_and_get(|value| Some(!value)), Some(true));
+        assert!(atomic.load());
+        assert_eq!(atomic.try_update_and_get(|_| None), None);
+        assert!(atomic.load());
+    }
+}

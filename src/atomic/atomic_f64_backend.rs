@@ -967,3 +967,66 @@ impl AtomicNumberOps for AtomicF64Backend {
 
 /// Alias for [`crate::Atomic<f64>`].
 pub type AtomicF64 = crate::Atomic<f64>;
+
+#[cfg(test)]
+mod tests {
+    use super::AtomicF64Backend;
+    use crate::atomic::atomic_number_ops::AtomicNumberOps;
+    use crate::atomic::atomic_ops::AtomicOps;
+
+    #[test]
+    fn test_atomic_ops_adapter_preserves_float_bits_and_update_results() {
+        let stored_nan = f64::from_bits(0x7ff8_0000_0000_0011);
+        let other_nan = f64::from_bits(0x7ff8_0000_0000_0022);
+        let atomic = AtomicF64Backend::new(stored_nan);
+
+        let mismatch = <AtomicF64Backend as AtomicOps>::compare_set(&atomic, other_nan, 1.0);
+        assert_eq!(mismatch.unwrap_err().to_bits(), stored_nan.to_bits());
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::load(&atomic).to_bits(),
+            stored_nan.to_bits()
+        );
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::compare_set(&atomic, stored_nan, 2.0),
+            Ok(())
+        );
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::try_update(&atomic, |value| (value == 2.0).then_some(3.0)),
+            Some(2.0)
+        );
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::try_update_and_get(&atomic, |_| None),
+            None
+        );
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::load(&atomic).to_bits(),
+            3.0_f64.to_bits()
+        );
+
+        assert_eq!(<AtomicF64Backend as AtomicNumberOps>::fetch_add(&atomic, 0.5), 3.0);
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::update_and_get(&atomic, |value| value * 2.0),
+            7.0
+        );
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::load(&atomic).to_bits(),
+            7.0_f64.to_bits()
+        );
+
+        assert_eq!(<AtomicF64Backend as AtomicNumberOps>::fetch_sub(&atomic, 2.0), 7.0);
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::load(&atomic).to_bits(),
+            5.0_f64.to_bits()
+        );
+        assert_eq!(<AtomicF64Backend as AtomicNumberOps>::fetch_mul(&atomic, 3.0), 5.0);
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::load(&atomic).to_bits(),
+            15.0_f64.to_bits()
+        );
+        assert_eq!(<AtomicF64Backend as AtomicNumberOps>::fetch_div(&atomic, 5.0), 15.0);
+        assert_eq!(
+            <AtomicF64Backend as AtomicOps>::load(&atomic).to_bits(),
+            3.0_f64.to_bits()
+        );
+    }
+}

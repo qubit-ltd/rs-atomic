@@ -1411,5 +1411,94 @@ macro_rules! impl_atomic_number {
                 self.fetch_div(divisor)
             }
         }
+
+        // The public primitive aliases wrap `crate::Atomic<T>`, so integration
+        // tests cannot call these module-private generated backend methods
+        // directly. Keep their return and state-transition contract exercised
+        // in the root package unit-test target for every primitive expansion.
+        #[cfg(test)]
+        mod generated_backend_tests {
+            use super::$name;
+            use crate::atomic::atomic_number_ops::AtomicNumberOps;
+            use crate::atomic::atomic_ops::AtomicOps;
+            use std::sync::atomic::Ordering;
+
+            #[test]
+            fn test_generated_backend_numeric_and_bit_operations() {
+                let atomic = $name::new(8 as $value_type);
+                assert_eq!(atomic.fetch_inc(), 8 as $value_type);
+                assert_eq!(atomic.fetch_inc_with_ordering(Ordering::AcqRel), 9 as $value_type);
+                assert_eq!(atomic.fetch_dec(), 10 as $value_type);
+                assert_eq!(atomic.fetch_dec_with_ordering(Ordering::Relaxed), 9 as $value_type);
+                assert_eq!(atomic.fetch_add(2 as $value_type), 8 as $value_type);
+                assert_eq!(atomic.fetch_add_with_ordering(2 as $value_type, Ordering::Release), 10 as $value_type);
+                assert_eq!(atomic.fetch_sub(1 as $value_type), 12 as $value_type);
+                assert_eq!(atomic.fetch_sub_with_ordering(3 as $value_type, Ordering::AcqRel), 11 as $value_type);
+                assert_eq!(atomic.fetch_mul(2 as $value_type), 8 as $value_type);
+                assert_eq!(atomic.fetch_div(4 as $value_type), 16 as $value_type);
+                assert_eq!(atomic.load(), 4 as $value_type);
+
+                let bits = $name::new(0b1100 as $value_type);
+                assert_eq!(bits.fetch_and(0b1010 as $value_type), 0b1100 as $value_type);
+                assert_eq!(bits.fetch_or(0b0011 as $value_type), 0b1000 as $value_type);
+                assert_eq!(bits.fetch_xor(0b0010 as $value_type), 0b1011 as $value_type);
+                assert_eq!(bits.fetch_not(), 0b1001 as $value_type);
+                let inverted = !(0b1001 as $value_type);
+                assert_eq!(bits.fetch_max(<$value_type>::MIN), inverted);
+                assert_eq!(bits.fetch_min(<$value_type>::MAX), inverted);
+                assert_eq!(bits.load(), inverted);
+            }
+
+            #[test]
+            fn test_generated_backend_update_and_accumulate_contracts() {
+                let atomic = $name::new(4 as $value_type);
+                assert_eq!(atomic.fetch_update(|value| value.wrapping_add(2)), 4 as $value_type);
+                assert_eq!(atomic.update_and_get(|value| value.wrapping_mul(2)), 12 as $value_type);
+                assert_eq!(atomic.try_update(|value| Some(value.wrapping_sub(1))), Some(12 as $value_type));
+                assert_eq!(atomic.try_update(|_| None), None);
+                assert_eq!(atomic.try_update_and_get(|value| Some(value.wrapping_add(3))), Some(14 as $value_type));
+                assert_eq!(atomic.try_update_and_get(|_| None), None);
+                assert_eq!(atomic.fetch_accumulate(2 as $value_type, |value, delta| value.wrapping_add(delta)), 14 as $value_type);
+                assert_eq!(atomic.accumulate_and_get(3 as $value_type, |value, delta| value.wrapping_add(delta)), 19 as $value_type);
+                assert_eq!(atomic.load(), 19 as $value_type);
+            }
+
+            #[test]
+            fn test_generated_backend_trait_forwarding_preserves_results() {
+                let atomic = $name::new(1 as $value_type);
+                assert_eq!(< $name as AtomicOps >::load(&atomic), 1 as $value_type);
+                < $name as AtomicOps >::store(&atomic, 2 as $value_type);
+                assert_eq!(< $name as AtomicOps >::swap(&atomic, 3 as $value_type), 2 as $value_type);
+                assert_eq!(< $name as AtomicOps >::compare_set(&atomic, 3 as $value_type, 4 as $value_type), Ok(()));
+                assert_eq!(< $name as AtomicOps >::compare_set(&atomic, 3 as $value_type, 5 as $value_type), Err(4 as $value_type));
+                assert_eq!(< $name as AtomicOps >::compare_exchange(&atomic, 4 as $value_type, 5 as $value_type), 4 as $value_type);
+                let weak_exchange = < $name as AtomicOps >::compare_exchange_weak(&atomic, 5 as $value_type, 6 as $value_type);
+                assert!(matches!(weak_exchange, Ok(value) | Err(value) if value == 5 as $value_type));
+                < $name as AtomicOps >::store(&atomic, 6 as $value_type);
+                let weak_set = < $name as AtomicOps >::compare_set_weak(&atomic, 6 as $value_type, 7 as $value_type);
+                match weak_set {
+                    Ok(()) => assert_eq!(< $name as AtomicOps >::load(&atomic), 7 as $value_type),
+                    Err(observed) => {
+                        assert_eq!(observed, 6 as $value_type);
+                        assert_eq!(< $name as AtomicOps >::load(&atomic), 6 as $value_type);
+                    }
+                }
+
+                < $name as AtomicOps >::store_with_ordering(&atomic, 8 as $value_type, Ordering::Release);
+                assert_eq!(< $name as AtomicOps >::load_with_ordering(&atomic, Ordering::Acquire), 8 as $value_type);
+                assert_eq!(< $name as AtomicOps >::swap_with_ordering(&atomic, 9 as $value_type, Ordering::AcqRel), 8 as $value_type);
+                assert_eq!(< $name as AtomicOps >::compare_exchange_with_ordering(&atomic, 9 as $value_type, 10 as $value_type, Ordering::AcqRel, Ordering::Acquire), Ok(9 as $value_type));
+                assert_eq!(< $name as AtomicOps >::fetch_update(&atomic, |value| value.wrapping_add(1)), 10 as $value_type);
+                assert_eq!(< $name as AtomicOps >::update_and_get(&atomic, |value| value.wrapping_add(1)), 12 as $value_type);
+                assert_eq!(< $name as AtomicOps >::try_update(&atomic, |value| Some(value.wrapping_add(1))), Some(12 as $value_type));
+                assert_eq!(< $name as AtomicOps >::try_update_and_get(&atomic, |value| Some(value.wrapping_add(1))), Some(14 as $value_type));
+
+                assert_eq!(< $name as AtomicNumberOps >::fetch_add(&atomic, 2 as $value_type), 14 as $value_type);
+                assert_eq!(< $name as AtomicNumberOps >::fetch_sub(&atomic, 1 as $value_type), 16 as $value_type);
+                assert_eq!(< $name as AtomicNumberOps >::fetch_mul(&atomic, 2 as $value_type), 15 as $value_type);
+                assert_eq!(< $name as AtomicNumberOps >::fetch_div(&atomic, 2 as $value_type), 30 as $value_type);
+                assert_eq!(atomic.inner().load(Ordering::Relaxed), 15 as $value_type);
+            }
+        }
     };
 }

@@ -426,6 +426,42 @@ fn test_trait_atomic_fetch_update() {
 }
 
 #[test]
+fn test_boolean_fetch_and_try_update_results() {
+    let atomic = Atomic::<bool>::new(false);
+    assert!(!atomic.fetch_set());
+    assert!(atomic.load());
+    assert!(atomic.fetch_clear());
+    assert!(!atomic.load());
+    assert!(!atomic.fetch_not());
+    assert!(atomic.load());
+
+    let atomic = Atomic::<bool>::new(false);
+    assert_eq!(atomic.try_update_and_get(|current| Some(!current)), Ok(true));
+    assert!(atomic.load());
+    assert_eq!(atomic.try_update_and_get(|_| None), Err(true));
+    assert!(atomic.load());
+
+    assert_eq!(atomic.try_update_and_get(|current| Some(!current)), Ok(false));
+    assert!(!atomic.load());
+    assert_eq!(atomic.try_update_and_get(|_| None), Err(false));
+    assert!(!atomic.load());
+}
+
+#[test]
+fn test_conditional_setters_return_rejected_value_without_changing_state() {
+    let atomic = Atomic::<bool>::new(false);
+    assert_eq!(atomic.set_if_false(true), Ok(()));
+    assert!(atomic.load());
+    assert_eq!(atomic.set_if_false(false), Err(true));
+    assert!(atomic.load());
+
+    assert_eq!(atomic.set_if_true(false), Ok(()));
+    assert!(!atomic.load());
+    assert_eq!(atomic.set_if_true(true), Err(false));
+    assert!(!atomic.load());
+}
+
+#[test]
 fn test_concurrent_compare_and_set_weak() {
     let flag = Arc::new(Atomic::<bool>::new(false));
     let mut handles = vec![];
