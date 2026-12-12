@@ -6,11 +6,10 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-//! # Atomic Reference
+//! An atomic owner of a non-empty `Arc<T>` snapshot.
 //!
-//! Provides an easy-to-use atomic reference type whose synchronization follows
-//! the default strategy of `ArcSwap`. This backend may use stronger ordering
-//! than primitive atomics and does not promise a globally newest snapshot.
+//! ArcSwap provides protected reads and safe reclamation. This API compares
+//! snapshots by allocation identity and does not promise a globally newest read.
 
 use std::fmt;
 use std::sync::Arc;
@@ -18,47 +17,16 @@ use std::sync::Arc;
 use arc_swap::ArcSwap;
 use arc_swap::Guard;
 
-/// Atomic reference type.
+use super::snapshot_guard::SnapshotGuard;
+
+/// Atomically publishes shared snapshots while readers retain stable versions.
 ///
-/// Provides easy-to-use atomic operations on references. Synchronization is
-/// delegated to the default strategy of `arc_swap::ArcSwap<T>`, whose ordering
-/// may be stronger than the primitive ordering defaults in this crate. This
-/// API does not promise particular atomic instructions or a globally newest
-/// snapshot.
-///
-/// # Implementation Details
-///
-/// This type is backed by `arc_swap::ArcSwap<T>`, which provides atomic,
-/// memory-safe replacement and loading of `Arc<T>` values without exposing
-/// raw-pointer lifetime hazards. In the currently locked `arc-swap` 1.9.3,
-/// each concurrently callable operation using the default strategy contains
-/// at least one `SeqCst` atomic read-modify-write operation. That is a detail
-/// of this backend version, not an instruction-level guarantee of `AtomicRef`.
-/// The primitive ordering table does not describe these reference operations.
-/// A load returns a coherent snapshot, but does not promise the globally
-/// newest value.
-///
-/// # Features
-///
-/// - Synchronization through the ArcSwap default strategy
-/// - Thread-safe reference counting via `Arc`
-/// - Functional update operations
-/// - Inline convenience API over `ArcSwap` operations
+/// Each read observes one initialized allocation. Replacing it does not destroy
+/// a value while an owned Arc or `SnapshotGuard` still holds that snapshot.
 ///
 /// # Type Parameters
 ///
-/// * `T` - The value type shared through the stored `Arc<T>` references.
-///
-/// `AtomicRef<T>` deliberately does not implement [`Clone`]. Use
-/// [`AtomicRef::fork`] to create an independent container explicitly, or use
-/// [`crate::ArcAtomicRef`] when owners must share one atomic container.
-///
-/// ```compile_fail
-/// use qubit_atomic::AtomicRef;
-///
-/// let reference = AtomicRef::from_value(1usize);
-/// let _copy = reference.clone();
-/// ```
+/// * `T` - The sized snapshot value shared between readers.
 ///
 /// # Examples
 ///
@@ -66,55 +34,26 @@ use arc_swap::Guard;
 /// use qubit_atomic::AtomicRef;
 /// use std::sync::Arc;
 ///
-/// #[derive(Debug, Clone)]
-/// struct Config {
-///     timeout: u64,
-///     max_retries: u32,
-/// }
-///
-/// let config = Arc::new(Config {
-///     timeout: 1000,
-///     max_retries: 3,
-/// });
-///
-/// let atomic_config = AtomicRef::new(config);
-///
-/// // Update configuration
-/// let new_config = Arc::new(Config {
-///     timeout: 2000,
-///     max_retries: 5,
-/// });
-///
-/// let old_config = atomic_config.swap(new_config);
-/// assert_eq!(old_config.timeout, 1000);
-/// assert_eq!(atomic_config.load().timeout, 2000);
+/// let state = AtomicRef::from_value(10);
+/// let prior = state.swap(Arc::new(20));
+/// assert_eq!(*prior, 10);
+/// assert_eq!(*state.load(), 20);
 /// ```
 pub struct AtomicRef<T> {
-    /// Lock-free atomic storage for the current shared reference.
+    /// ArcSwap storage for protected access and deferred reclamation.
     inner: ArcSwap<T>,
 }
 
 impl<T> AtomicRef<T> {
-    /// Creates a new atomic reference.
+    /// Creates a container from an existing shared snapshot.
     ///
     /// # Parameters
     ///
-    /// * `value` - The initial reference.
+    /// * `value` - The non-empty initial snapshot.
     ///
     /// # Returns
     ///
-    /// An atomic reference initialized to `value`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let data = Arc::new(42);
-    /// let atomic = AtomicRef::new(data);
-    /// assert_eq!(*atomic.load(), 42);
-    /// ```
+    /// An atomic container publishing `value`.
     #[must_use]
     #[inline]
     pub fn new(value: Arc<T>) -> Self {
@@ -123,307 +62,99 @@ impl<T> AtomicRef<T> {
         }
     }
 
-    /// Creates a new atomic reference from an owned value.
-    ///
-    /// This is a convenience constructor for callers that do not already have
-    /// an [`Arc<T>`]. It wraps `value` in [`Arc::new`] and then delegates to
-    /// [`new`](Self::new).
+    /// Creates a container by allocating a snapshot from an owned value.
     ///
     /// # Parameters
     ///
-    /// * `value` - The owned value to store as the initial reference.
+    /// * `value` - The initial value to place in an Arc.
     ///
     /// # Returns
     ///
-    /// An atomic reference initialized to `Arc::new(value)`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    ///
-    /// let atomic = AtomicRef::from_value(42);
-    /// assert_eq!(*atomic.load(), 42);
-    /// ```
+    /// An atomic container publishing the allocated value.
     #[must_use]
     #[inline]
     pub fn from_value(value: T) -> Self {
         Self::new(Arc::new(value))
     }
 
-    /// Creates an independent atomic container from the currently observed
-    /// reference.
-    ///
-    /// The returned container initially stores an [`Arc`] pointing to the same
-    /// `T`; this method does not clone `T`. Subsequent `store`, `swap`, and CAS
-    /// operations on either container are independent and are not observed by
-    /// the other container.
-    ///
-    /// If this method races with a writer, the new container captures the value
-    /// observed by its `ArcSwap::load_full()` snapshot. Synchronization follows
-    /// the ArcSwap default strategy; it is not specified as a single Acquire
-    /// load and does not guarantee the globally latest value.
-    ///
-    /// Use [`crate::ArcAtomicRef`] or `Arc<AtomicRef<T>>` when multiple owners
-    /// must operate on the same atomic container.
+    /// Clones an owned Arc to the snapshot observed by this load.
     ///
     /// # Returns
     ///
-    /// A new independent atomic container initialized with the currently
-    /// observed shared reference.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let original = AtomicRef::from_value(1usize);
-    /// let forked = original.fork();
-    /// original.store(Arc::new(2));
-    ///
-    /// assert_eq!(*original.load(), 2);
-    /// assert_eq!(*forked.load(), 1);
-    /// ```
-    #[must_use = "use fork() when you need a separate AtomicRef container"]
-    #[inline]
-    pub fn fork(&self) -> Self {
-        Self::new(self.load())
-    }
-
-    /// Gets the current reference.
-    ///
-    /// # Returns
-    ///
-    /// A cloned `Arc` pointing to the current value.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(42));
-    /// let value = atomic.load();
-    /// assert_eq!(*value, 42);
-    /// ```
+    /// An Arc keeping the observed snapshot alive independently of the container.
     #[must_use]
     #[inline]
     pub fn load(&self) -> Arc<T> {
         self.inner.load_full()
     }
 
-    /// Gets the current reference as an `ArcSwap` guard.
-    ///
-    /// This is useful for short-lived reads because it avoids cloning the
-    /// underlying [`Arc`] on the fast path. Use [`load`](Self::load) when the
-    /// caller needs an owned [`Arc<T>`] that can be stored or moved freely.
+    /// Loads a protected short-lived view of one snapshot.
     ///
     /// # Returns
     ///
-    /// A guard pointing to the current `Arc`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(42));
-    /// let guard = atomic.load_guard();
-    /// assert_eq!(**guard, 42);
-    /// ```
+    /// A guard dereferencing to the value and retaining that exact snapshot.
     #[must_use]
     #[inline]
-    pub fn load_guard(&self) -> Guard<Arc<T>> {
-        self.inner.load()
+    pub fn load_guard(&self) -> SnapshotGuard<T> {
+        SnapshotGuard::new(self.inner.load())
     }
 
-    /// Gets a reference to the underlying `ArcSwap`.
-    ///
-    /// This allows advanced users to access lower-level `ArcSwap` APIs for
-    /// custom synchronization strategies.
-    ///
-    /// # Returns
-    ///
-    /// A reference to the underlying `arc_swap::ArcSwap<T>`.
-    #[must_use]
-    #[inline]
-    pub fn inner(&self) -> &ArcSwap<T> {
-        &self.inner
-    }
-
-    /// Sets a new reference.
+    /// Publishes a new snapshot, releasing the container's ownership of the old one.
     ///
     /// # Parameters
     ///
-    /// * `value` - The new reference to set.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(42));
-    /// atomic.store(Arc::new(100));
-    /// assert_eq!(*atomic.load(), 100);
-    /// ```
+    /// * `value` - The snapshot to publish.
     #[inline]
     pub fn store(&self, value: Arc<T>) {
         self.inner.store(value);
     }
 
-    /// Swaps the current reference with a new reference, returning the old
-    /// reference.
+    /// Publishes a snapshot and returns an owned Arc to the replaced snapshot.
     ///
     /// # Parameters
     ///
-    /// * `value` - The new reference to swap in.
+    /// * `value` - The snapshot to publish.
     ///
     /// # Returns
     ///
-    /// The old reference.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(10));
-    /// let old = atomic.swap(Arc::new(20));
-    /// assert_eq!(*old, 10);
-    /// assert_eq!(*atomic.load(), 20);
-    /// ```
+    /// An Arc to the snapshot replaced by this operation.
     #[must_use]
     #[inline]
     pub fn swap(&self, value: Arc<T>) -> Arc<T> {
         self.inner.swap(value)
     }
 
-    /// Compares and sets the reference atomically.
-    ///
-    /// If the current reference equals `current` (by pointer equality), sets
-    /// it to `new` and returns `Ok(())`. Otherwise, returns `Err(actual)`
-    /// where `actual` is the current reference.
+    /// Replaces the snapshot only when the currently published Arc has the same identity.
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected current reference.
-    /// * `new` - The new reference to set if current matches.
+    /// * `expected` - The expected allocation identity.
+    /// * `new` - The candidate snapshot, consumed whether comparison succeeds or fails.
     ///
     /// # Returns
     ///
-    /// `Ok(())` if the pointer comparison succeeds and `new` is stored.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Err(actual)` with the observed current reference when the
-    /// pointer comparison fails. On failure, `new` is not installed.
-    ///
-    /// # Note
-    ///
-    /// Comparison uses pointer equality (`Arc::ptr_eq`), not value equality or
-    /// a history/version check. If a writer changes the stored pointer from A
-    /// to B and later reinstalls the same `Arc` A, a compare-and-set using an
-    /// older snapshot of A can succeed. Keeping that `Arc` alive prevents its
-    /// allocation from being reused, but does not detect the intervening
-    /// update. Mutable data inside `T` is not compared. Use a newly allocated
-    /// snapshot for each state version or a separate monotonic version protocol
-    /// when intervening changes must be detected.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(10));
-    /// let current = atomic.load();
-    ///
-    /// assert!(atomic.compare_set(&current, Arc::new(20)).is_ok());
-    /// assert_eq!(*atomic.load(), 20);
-    /// ```
-    #[inline]
-    pub fn compare_set(&self, current: &Arc<T>, new: Arc<T>) -> Result<(), Arc<T>> {
-        let prev = Guard::into_inner(self.inner.compare_and_swap(current, new));
-        if Arc::ptr_eq(&prev, current) { Ok(()) } else { Err(prev) }
-    }
-
-    /// Compares and exchanges the reference atomically, returning the
-    /// previous reference.
-    ///
-    /// If the current reference equals `current` (by pointer equality), sets
-    /// it to `new` and returns the old reference. Otherwise, returns the
-    /// actual current reference.
-    ///
-    /// # Parameters
-    ///
-    /// * `current` - The expected current reference.
-    /// * `new` - The new reference to set if current matches.
-    ///
-    /// # Returns
-    ///
-    /// The reference observed before the operation completed. If it is pointer
-    /// equal to `current`, the exchange succeeded and `new` was stored.
-    /// Otherwise, it is the actual current reference that prevented the
-    /// exchange.
-    ///
-    /// # Note
-    ///
-    /// Comparison uses pointer equality (`Arc::ptr_eq`), not value equality.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(10));
-    /// let current = atomic.load();
-    ///
-    /// let prev = atomic.compare_and_exchange(&current, Arc::new(20));
-    /// assert!(Arc::ptr_eq(&prev, &current));
-    /// assert_eq!(*atomic.load(), 20);
-    /// ```
+    /// The replaced Arc on success, or the Arc observed by the failed comparison.
     #[must_use]
-    #[inline]
-    pub fn compare_and_exchange(&self, current: &Arc<T>, new: Arc<T>) -> Arc<T> {
-        Guard::into_inner(self.inner.compare_and_swap(current, new))
+    pub fn compare_exchange(&self, expected: &Arc<T>, new: Arc<T>) -> Result<Arc<T>, Arc<T>> {
+        let observed = Guard::into_inner(self.inner.compare_and_swap(expected, new));
+        if Arc::ptr_eq(&observed, expected) {
+            Ok(observed)
+        } else {
+            Err(observed)
+        }
     }
 
-    /// Updates the reference using a function, returning the old reference.
+    /// Repeatedly applies a candidate function until its identity CAS succeeds.
     ///
-    /// Internally uses a CAS loop until the update succeeds.
+    /// The function may run more than once after contention.
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current reference and returns the new
-    ///   reference.
+    /// * `f` - Builds a candidate from the currently observed Arc.
     ///
     /// # Returns
     ///
-    /// The old reference before the update.
-    ///
-    /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - The closure type used to compute each candidate reference.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(10));
-    /// let old = atomic.fetch_update(|x| Arc::new(**x * 2));
-    /// assert_eq!(*old, 10);
-    /// assert_eq!(*atomic.load(), 20);
-    /// ```
+    /// The snapshot replaced by the successful update.
     #[must_use]
     pub fn fetch_update<F>(&self, mut f: F) -> Arc<T>
     where
@@ -431,45 +162,23 @@ impl<T> AtomicRef<T> {
     {
         let mut current = self.load();
         loop {
-            let new = f(&current);
-            match self.compare_set(&current, new) {
-                Ok(_) => return current,
-                Err(actual) => current = actual,
+            let candidate = f(&current);
+            match self.compare_exchange(&current, candidate) {
+                Ok(previous) => return previous,
+                Err(observed) => current = observed,
             }
         }
     }
 
-    /// Updates the reference using a function, returning the new reference.
-    ///
-    /// Internally uses a CAS loop until the update succeeds.
+    /// Applies an update and returns the Arc installed by the successful CAS.
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current reference and returns the new
-    ///   reference.
+    /// * `f` - Builds a candidate from the currently observed Arc.
     ///
     /// # Returns
     ///
-    /// The reference committed by the successful update.
-    ///
-    /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - The closure type used to compute each candidate reference.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(10));
-    /// let new = atomic.update_and_get(|x| Arc::new(**x * 2));
-    /// assert_eq!(*new, 20);
-    /// assert_eq!(*atomic.load(), 20);
-    /// ```
+    /// The candidate Arc installed by the successful update.
     #[must_use]
     pub fn update_and_get<F>(&self, mut f: F) -> Arc<T>
     where
@@ -477,156 +186,105 @@ impl<T> AtomicRef<T> {
     {
         let mut current = self.load();
         loop {
-            let new = f(&current);
-            let returned = Arc::clone(&new);
-            match self.compare_set(&current, new) {
+            let candidate = f(&current);
+            let returned = Arc::clone(&candidate);
+            match self.compare_exchange(&current, candidate) {
                 Ok(_) => return returned,
-                Err(actual) => current = actual,
+                Err(observed) => current = observed,
             }
         }
     }
 
-    /// Conditionally updates the reference using a function.
-    ///
-    /// Internally uses a pointer-based CAS loop until the update succeeds or
-    /// the closure rejects the current reference by returning `None`.
+    /// Conditionally updates, returning the replaced Arc or the rejected observation.
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current reference and returns the new
-    ///   reference, or `None` to leave the current reference unchanged.
+    /// * `f` - Produces a candidate, or rejects the observed snapshot with `None`.
     ///
     /// # Returns
     ///
-    /// `Some(old_reference)` when the update succeeds, or `None` when `f`
-    /// rejects the observed current reference.
-    ///
-    /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - The closure type used to compute each candidate reference or
-    ///   reject the update.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(3));
-    /// let old = atomic.try_update(|current| {
-    ///     (**current % 2 == 1).then_some(Arc::new(**current + 1))
-    /// });
-    /// assert_eq!(*old.unwrap(), 3);
-    /// assert_eq!(*atomic.load(), 4);
-    /// assert!(atomic
-    ///     .try_update(|current| {
-    ///         (**current % 2 == 1).then_some(Arc::new(**current + 1))
-    ///     })
-    ///     .is_none());
-    /// assert_eq!(*atomic.load(), 4);
-    /// ```
-    pub fn try_update<F>(&self, mut f: F) -> Option<Arc<T>>
+    /// `Ok(old)` after a successful update, or `Err(observed)` when the closure rejects.
+    pub fn try_fetch_update<F>(&self, mut f: F) -> Result<Arc<T>, Arc<T>>
     where
         F: FnMut(&Arc<T>) -> Option<Arc<T>>,
     {
         let mut current = self.load();
         loop {
-            let new = f(&current)?;
-            match self.compare_set(&current, new) {
-                Ok(_) => return Some(current),
-                Err(actual) => current = actual,
+            let Some(candidate) = f(&current) else {
+                return Err(current);
+            };
+            match self.compare_exchange(&current, candidate) {
+                Ok(previous) => return Ok(previous),
+                Err(observed) => current = observed,
             }
         }
     }
 
-    /// Conditionally updates the reference using a function, returning the new
-    /// reference.
-    ///
-    /// Internally uses a pointer-based CAS loop until the update succeeds or
-    /// the closure rejects the current reference by returning `None`.
+    /// Conditionally updates and returns the Arc installed by the successful CAS.
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current reference and returns the new
-    ///   reference, or `None` to leave the current reference unchanged.
+    /// * `f` - Produces a candidate, or rejects the observed snapshot with `None`.
     ///
     /// # Returns
     ///
-    /// `Some(new_reference)` when the update succeeds, or `None` when `f`
-    /// rejects the observed current reference.
-    ///
-    /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - The closure type used to compute each candidate reference or
-    ///   reject the update.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicRef;
-    /// use std::sync::Arc;
-    ///
-    /// let atomic = AtomicRef::new(Arc::new(3));
-    /// let new = atomic.try_update_and_get(|current| {
-    ///     (**current % 2 == 1).then_some(Arc::new(**current + 1))
-    /// });
-    /// assert_eq!(*new.unwrap(), 4);
-    /// assert_eq!(*atomic.load(), 4);
-    /// assert!(atomic
-    ///     .try_update_and_get(|current| {
-    ///         (**current % 2 == 1).then_some(Arc::new(**current + 1))
-    ///     })
-    ///     .is_none());
-    /// assert_eq!(*atomic.load(), 4);
-    /// ```
-    pub fn try_update_and_get<F>(&self, mut f: F) -> Option<Arc<T>>
+    /// `Ok(new)` after publication, or `Err(observed)` when the closure rejects.
+    pub fn try_update_and_get<F>(&self, mut f: F) -> Result<Arc<T>, Arc<T>>
     where
         F: FnMut(&Arc<T>) -> Option<Arc<T>>,
     {
         let mut current = self.load();
         loop {
-            let new = f(&current)?;
-            let returned = Arc::clone(&new);
-            match self.compare_set(&current, new) {
-                Ok(_) => return Some(returned),
-                Err(actual) => current = actual,
+            let Some(candidate) = f(&current) else {
+                return Err(current);
+            };
+            let returned = Arc::clone(&candidate);
+            match self.compare_exchange(&current, candidate) {
+                Ok(_) => return Ok(returned),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+
+    /// Updates with a fallible callback and returns only the accepted result.
+    ///
+    /// Contention retries the callback against the newly observed Arc. A callback
+    /// error rejects that attempt without publishing a candidate.
+    ///
+    /// # Parameters
+    ///
+    /// * `f` - Returns a candidate Arc and result, or an application error.
+    ///
+    /// # Returns
+    ///
+    /// The result from the successful attempt, or its callback error.
+    pub fn try_update_with<F, R, E>(&self, mut f: F) -> Result<R, E>
+    where
+        F: FnMut(&Arc<T>) -> Result<(Arc<T>, R), E>,
+    {
+        let mut current = self.load();
+        loop {
+            let (candidate, result) = f(&current)?;
+            match self.compare_exchange(&current, candidate) {
+                Ok(_) => return Ok(result),
+                Err(observed) => current = observed,
             }
         }
     }
 }
 
 impl<T: fmt::Debug> fmt::Debug for AtomicRef<T> {
-    /// Formats the currently loaded reference for debugging.
-    ///
-    /// # Parameters
-    ///
-    /// * `f` - The formatter receiving the debug representation.
-    ///
-    /// # Returns
-    ///
-    /// A formatting result from the formatter.
+    /// Formats one observed snapshot for diagnostics.
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AtomicRef").field("value", &self.load()).finish()
+        f.debug_struct("AtomicRef")
+            .field("value", &self.load())
+            .finish()
     }
 }
 
 impl<T: fmt::Display> fmt::Display for AtomicRef<T> {
-    /// Formats the currently loaded reference with display formatting.
-    ///
-    /// # Parameters
-    ///
-    /// * `f` - The formatter receiving the displayed value.
-    ///
-    /// # Returns
-    ///
-    /// A formatting result from the formatter.
+    /// Formats the value in one owned snapshot.
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.load())
