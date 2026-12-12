@@ -20,8 +20,8 @@
 //! - **Safety**: Guarantees memory safety and thread safety
 //! - **Performance**: Thin primitive forwarding, with inherent costs retained
 //!   for CAS loops, checked counters, and reference operations
-//! - **Flexibility**: Exposes ordered integer RMW helpers and `inner()` for
-//!   advanced users
+//! - **Flexibility**: Provides ordered read-modify-write views for advanced
+//!   users
 //!
 //! ## Features
 //!
@@ -31,8 +31,8 @@
 //!   initialization use cases
 //! - Counter atomic types: `AtomicCount`, `AtomicSignedCount`
 //! - Reference atomic type: `AtomicRef<T>`
-//! - Shared-owner wrappers: `ArcAtomic<T>`, `ArcAtomicRef<T>`,
-//!   `ArcAtomicCount`, and `ArcAtomicSignedCount`
+//! - Shared ownership through standard `Arc` handles around atomic values and
+//!   references
 //!
 //! ## Example
 //!
@@ -75,10 +75,6 @@
 pub mod atomic;
 
 // Re-export the public atomic API.
-pub use atomic::ArcAtomic;
-pub use atomic::ArcAtomicCount;
-pub use atomic::ArcAtomicRef;
-pub use atomic::ArcAtomicSignedCount;
 pub use atomic::Atomic;
 pub use atomic::AtomicCount;
 pub use atomic::AtomicRef;
