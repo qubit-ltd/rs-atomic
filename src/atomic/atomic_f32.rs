@@ -89,12 +89,12 @@ use crate::atomic::atomic_ops::AtomicOps;
 /// assert!((result - 100.0).abs() < 0.01);
 /// ```
 #[repr(transparent)]
-pub struct AtomicF32 {
+pub struct AtomicF32Backend {
     /// Raw-bit atomic storage for the `f32` value.
     inner: AtomicU32,
 }
 
-impl AtomicF32 {
+impl AtomicF32Backend {
     /// Creates a new atomic floating point number.
     ///
     /// # Parameters
@@ -765,8 +765,8 @@ impl AtomicF32 {
     /// use std::sync::atomic::Ordering;
     ///
     /// let atomic = AtomicF32::new(0.0);
-    /// atomic.inner().store(3.14_f32.to_bits(), Ordering::Relaxed);
-    /// let bits = atomic.inner().load(Ordering::Relaxed);
+    /// atomic.as_std_bits().store(3.14_f32.to_bits(), Ordering::Relaxed);
+    /// let bits = atomic.as_std_bits().load(Ordering::Relaxed);
     /// assert_eq!(f32::from_bits(bits), 3.14);
     /// ```
     #[must_use]
@@ -776,9 +776,37 @@ impl AtomicF32 {
     }
 }
 
-impl AtomicOps for AtomicF32 {
+impl AtomicOps for AtomicF32Backend {
     /// The primitive value type stored by this floating-point backend.
     type Value = f32;
+
+    #[inline]
+    fn load_with_ordering(&self, ordering: Ordering) -> f32 {
+        f32::from_bits(self.inner.load(ordering))
+    }
+
+    #[inline]
+    fn store_with_ordering(&self, value: f32, ordering: Ordering) {
+        self.inner.store(value.to_bits(), ordering);
+    }
+
+    #[inline]
+    fn swap_with_ordering(&self, value: f32, ordering: Ordering) -> f32 {
+        f32::from_bits(self.inner.swap(value.to_bits(), ordering))
+    }
+
+    #[inline]
+    fn compare_exchange_with_ordering(
+        &self,
+        current: f32,
+        new: f32,
+        success: Ordering,
+        failure: Ordering,
+    ) -> Result<f32, f32> {
+        self.inner.compare_exchange(current.to_bits(), new.to_bits(), success, failure)
+            .map(f32::from_bits)
+            .map_err(f32::from_bits)
+    }
 
     /// Forwards trait loads to the acquire-ordered inherent method.
     ///
@@ -979,7 +1007,7 @@ impl AtomicOps for AtomicF32 {
     }
 }
 
-impl AtomicNumberOps for AtomicF32 {
+impl AtomicNumberOps for AtomicF32Backend {
     /// Forwards addition to the inherent atomic floating-point operation.
     ///
     /// # Parameters
@@ -1036,3 +1064,6 @@ impl AtomicNumberOps for AtomicF32 {
         self.fetch_div(divisor)
     }
 }
+
+/// Alias for [`crate::Atomic<f32>`].
+pub type AtomicF32 = crate::Atomic<f32>;

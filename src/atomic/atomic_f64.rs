@@ -70,12 +70,12 @@ use crate::atomic::atomic_ops::AtomicOps;
 /// assert_eq!(atomic.load(), 4.14159);
 /// ```
 #[repr(transparent)]
-pub struct AtomicF64 {
+pub struct AtomicF64Backend {
     /// Raw-bit atomic storage for the `f64` value.
     inner: AtomicU64,
 }
 
-impl AtomicF64 {
+impl AtomicF64Backend {
     /// Creates a new atomic floating point number.
     ///
     /// # Parameters
@@ -601,9 +601,37 @@ impl AtomicF64 {
     }
 }
 
-impl AtomicOps for AtomicF64 {
+impl AtomicOps for AtomicF64Backend {
     /// Floating-point value type stored by this atomic backend.
     type Value = f64;
+
+    #[inline]
+    fn load_with_ordering(&self, ordering: Ordering) -> f64 {
+        f64::from_bits(self.inner.load(ordering))
+    }
+
+    #[inline]
+    fn store_with_ordering(&self, value: f64, ordering: Ordering) {
+        self.inner.store(value.to_bits(), ordering);
+    }
+
+    #[inline]
+    fn swap_with_ordering(&self, value: f64, ordering: Ordering) -> f64 {
+        f64::from_bits(self.inner.swap(value.to_bits(), ordering))
+    }
+
+    #[inline]
+    fn compare_exchange_with_ordering(
+        &self,
+        current: f64,
+        new: f64,
+        success: Ordering,
+        failure: Ordering,
+    ) -> Result<f64, f64> {
+        self.inner.compare_exchange(current.to_bits(), new.to_bits(), success, failure)
+            .map(f64::from_bits)
+            .map_err(f64::from_bits)
+    }
 
     /// Loads the current value using acquire ordering.
     ///
@@ -824,7 +852,7 @@ impl AtomicOps for AtomicF64 {
     }
 }
 
-impl AtomicNumberOps for AtomicF64 {
+impl AtomicNumberOps for AtomicF64Backend {
     /// Adds `delta` atomically and returns the previous value.
     ///
     /// # Parameters
@@ -885,3 +913,6 @@ impl AtomicNumberOps for AtomicF64 {
         self.fetch_div(divisor)
     }
 }
+
+/// Alias for [`crate::Atomic<f64>`].
+pub type AtomicF64 = crate::Atomic<f64>;

@@ -10,13 +10,13 @@
 
 /// Implements hidden integer marker operations for a supported primitive type.
 macro_rules! impl_atomic_integer_value {
-    ($value_type:ty, $primitive_type:ty, $inner_type:ty) => {
-        impl_atomic_value!($value_type, $primitive_type, $inner_type);
+    ($value_type:ty, $primitive_type:ty) => {
+        impl_atomic_value!($value_type, $primitive_type);
 
         impl AtomicIntegerValue for $value_type {
             #[inline]
             fn fetch_inc(primitive: &Self::Primitive) -> Self {
-                primitive.fetch_inc()
+                primitive.fetch_inc_with_ordering(Ordering::AcqRel)
             }
 
             #[inline]
@@ -26,7 +26,7 @@ macro_rules! impl_atomic_integer_value {
 
             #[inline]
             fn fetch_dec(primitive: &Self::Primitive) -> Self {
-                primitive.fetch_dec()
+                primitive.fetch_dec_with_ordering(Ordering::AcqRel)
             }
 
             #[inline]

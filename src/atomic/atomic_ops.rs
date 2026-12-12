@@ -21,6 +21,24 @@ pub trait AtomicOps {
     /// The value type stored in the atomic.
     type Value;
 
+    /// Loads using an explicit ordering.
+    fn load_with_ordering(&self, ordering: std::sync::atomic::Ordering) -> Self::Value;
+
+    /// Stores using an explicit ordering.
+    fn store_with_ordering(&self, value: Self::Value, ordering: std::sync::atomic::Ordering);
+
+    /// Swaps using an explicit ordering.
+    fn swap_with_ordering(&self, value: Self::Value, ordering: std::sync::atomic::Ordering) -> Self::Value;
+
+    /// Performs a strong compare exchange using explicit orderings.
+    fn compare_exchange_with_ordering(
+        &self,
+        current: Self::Value,
+        new: Self::Value,
+        success: std::sync::atomic::Ordering,
+        failure: std::sync::atomic::Ordering,
+    ) -> Result<Self::Value, Self::Value>;
+
     /// Loads the current value.
     ///
     /// Uses `Acquire` ordering by default.

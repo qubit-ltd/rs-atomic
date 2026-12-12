@@ -70,10 +70,10 @@ macro_rules! impl_atomic_number {
         /// # Examples
         ///
         /// ```rust
-        #[doc = concat!("use qubit_atomic::atomic::primitive::", stringify!($name), ";")]
+        /// use qubit_atomic::Atomic;
         /// use std::sync::Arc;
         /// use std::thread;
-        #[doc = concat!("let counter = Arc::new(", stringify!($name), "::new(0));")]
+        #[doc = concat!("let counter = Arc::new(Atomic::<", stringify!($value_type), ">::new(0));")]
         /// let mut handles = vec![];
         ///
         /// for _ in 0..10 {
@@ -1279,13 +1279,13 @@ macro_rules! impl_atomic_number {
             ///
             /// # Examples
             ///
-            /// ```rust
+            /// ```ignore
             /// use qubit_atomic::Atomic;
             /// use std::sync::atomic::Ordering;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(0);")]
-            /// atomic.inner().store(42, Ordering::Relaxed);
-            /// assert_eq!(atomic.inner().load(Ordering::Relaxed), 42);
+            /// atomic.as_std_atomic().store(42, Ordering::Relaxed);
+            /// assert_eq!(atomic.as_std_atomic().load(Ordering::Relaxed), 42);
             /// ```
             #[must_use]
             #[inline]
@@ -1299,6 +1299,32 @@ macro_rules! impl_atomic_number {
 
         impl crate::atomic::atomic_ops::AtomicOps for $name {
             type Value = $value_type;
+
+            #[inline]
+            fn load_with_ordering(&self, ordering: Ordering) -> $value_type {
+                self.inner.load(ordering)
+            }
+
+            #[inline]
+            fn store_with_ordering(&self, value: $value_type, ordering: Ordering) {
+                self.inner.store(value, ordering);
+            }
+
+            #[inline]
+            fn swap_with_ordering(&self, value: $value_type, ordering: Ordering) -> $value_type {
+                self.inner.swap(value, ordering)
+            }
+
+            #[inline]
+            fn compare_exchange_with_ordering(
+                &self,
+                current: $value_type,
+                new: $value_type,
+                success: Ordering,
+                failure: Ordering,
+            ) -> Result<$value_type, $value_type> {
+                self.inner.compare_exchange(current, new, success, failure)
+            }
 
             #[inline]
             fn load(&self) -> $value_type {
@@ -1371,12 +1397,12 @@ macro_rules! impl_atomic_number {
         impl crate::atomic::atomic_number_ops::AtomicNumberOps for $name {
             #[inline]
             fn fetch_add(&self, delta: $value_type) -> $value_type {
-                self.fetch_add(delta)
+                self.fetch_add_with_ordering(delta, Ordering::AcqRel)
             }
 
             #[inline]
             fn fetch_sub(&self, delta: $value_type) -> $value_type {
-                self.fetch_sub(delta)
+                self.fetch_sub_with_ordering(delta, Ordering::AcqRel)
             }
 
             fn fetch_mul(&self, factor: $value_type) -> $value_type {

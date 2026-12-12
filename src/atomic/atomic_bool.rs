@@ -68,12 +68,12 @@ use crate::atomic::atomic_ops::AtomicOps;
 /// assert_eq!(flag.load(), true);
 /// ```
 #[repr(transparent)]
-pub struct AtomicBool {
+pub struct AtomicBoolBackend {
     /// Standard-library atomic boolean used as the storage backend.
     inner: StdAtomicBool,
 }
 
-impl AtomicBool {
+impl AtomicBoolBackend {
     /// Creates a new atomic boolean.
     ///
     /// # Parameters
@@ -835,8 +835,8 @@ impl AtomicBool {
     /// use std::sync::atomic::Ordering;
     ///
     /// let flag = Atomic::<bool>::new(false);
-    /// flag.inner().store(true, Ordering::Relaxed);
-    /// assert_eq!(flag.inner().load(Ordering::Relaxed), true);
+    /// flag.as_std_atomic().store(true, Ordering::Relaxed);
+    /// assert_eq!(flag.as_std_atomic().load(Ordering::Relaxed), true);
     /// ```
     #[must_use]
     #[inline]
@@ -845,9 +845,35 @@ impl AtomicBool {
     }
 }
 
-impl AtomicOps for AtomicBool {
+impl AtomicOps for AtomicBoolBackend {
     /// The boolean value stored by this atomic wrapper.
     type Value = bool;
+
+    #[inline]
+    fn load_with_ordering(&self, ordering: Ordering) -> bool {
+        self.inner.load(ordering)
+    }
+
+    #[inline]
+    fn store_with_ordering(&self, value: bool, ordering: Ordering) {
+        self.inner.store(value, ordering);
+    }
+
+    #[inline]
+    fn swap_with_ordering(&self, value: bool, ordering: Ordering) -> bool {
+        self.inner.swap(value, ordering)
+    }
+
+    #[inline]
+    fn compare_exchange_with_ordering(
+        &self,
+        current: bool,
+        new: bool,
+        success: Ordering,
+        failure: Ordering,
+    ) -> Result<bool, bool> {
+        self.inner.compare_exchange(current, new, success, failure)
+    }
 
     /// Loads the current boolean using this wrapper's acquire ordering.
     ///
@@ -1045,3 +1071,6 @@ impl AtomicOps for AtomicBool {
         self.try_update_and_get(f)
     }
 }
+
+/// Alias for [`crate::Atomic<bool>`].
+pub type AtomicBool = crate::Atomic<bool>;

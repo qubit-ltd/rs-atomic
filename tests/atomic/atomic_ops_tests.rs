@@ -7,6 +7,7 @@
 // =============================================================================
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use qubit_atomic::Atomic;
 use qubit_atomic::AtomicRef;
@@ -58,4 +59,22 @@ fn test_atomic_ops_ref() {
     assert_eq!(*atomic.load(), 42);
     let old = atomic.swap(Arc::new(100));
     assert_eq!(*old, 42);
+}
+
+#[test]
+fn test_scalar_ordering_entries_and_std_storage_views() {
+    let atomic = Atomic::<u64>::new(1);
+    atomic.store_relaxed(2);
+    assert_eq!(atomic.load_relaxed(), 2);
+    atomic.store_seq_cst(3);
+    assert_eq!(atomic.load_seq_cst(), 3);
+    atomic.as_std_atomic().store(4, Ordering::Relaxed);
+    assert_eq!(atomic.load_relaxed(), 4);
+
+    let float = Atomic::<f32>::new(-0.0);
+    assert_ne!(
+        float.as_std_bits().load(Ordering::Relaxed),
+        0.0_f32.to_bits()
+    );
+    assert_eq!(float.compare_exchange(-0.0, 1.0), Ok(-0.0));
 }

@@ -14,4 +14,7 @@
 use std::sync::atomic::AtomicI32 as StdAtomicI32;
 use std::sync::atomic::Ordering;
 
-impl_atomic_number!(AtomicI32, StdAtomicI32, i32, "32-bit signed integer");
+impl_atomic_number!(AtomicI32Backend, StdAtomicI32, i32, "32-bit signed integer");
+
+/// Alias for [`crate::Atomic<i32>`].
+pub type AtomicI32 = crate::Atomic<i32>;

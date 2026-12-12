@@ -14,4 +14,7 @@
 use std::sync::atomic::AtomicIsize as StdAtomicIsize;
 use std::sync::atomic::Ordering;
 
-impl_atomic_number!(AtomicIsize, StdAtomicIsize, isize, "pointer-sized signed integer");
+impl_atomic_number!(AtomicIsizeBackend, StdAtomicIsize, isize, "pointer-sized signed integer");
+
+/// Alias for [`crate::Atomic<isize>`].
+pub type AtomicIsize = crate::Atomic<isize>;

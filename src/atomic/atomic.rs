@@ -12,6 +12,9 @@
 
 use super::atomic_ops::AtomicOps;
 use super::atomic_value::AtomicValue;
+use super::rmw::Rmw;
+use super::rmw_order::RmwOrder;
+use std::sync::atomic::Ordering;
 
 // Provides arithmetic methods for supported numeric values.
 mod number_ops;
@@ -83,6 +86,14 @@ mod trait_impls;
 /// [`compare_set_weak`](Self::compare_set_weak) when the caller needs an
 /// explicit success indicator for `f32` or `f64`.
 ///
+/// Integer-only operations are unavailable for non-integer values:
+///
+/// ```compile_fail
+/// use qubit_atomic::Atomic;
+/// let value = Atomic::<f32>::new(1.0);
+/// value.fetch_and(1.0);
+/// ```
+///
 /// # Examples
 ///
 /// ```rust
@@ -133,7 +144,7 @@ where
     T: AtomicValue,
 {
     /// Primitive backend that performs the concrete atomic operations for `T`.
-    primitive: T::Primitive,
+    pub(super) primitive: T::Primitive,
 }
 
 impl<T> Atomic<T>
@@ -203,6 +214,20 @@ where
         AtomicOps::load(&self.primitive)
     }
 
+    /// Loads the current value with relaxed ordering.
+    #[must_use]
+    #[inline]
+    pub fn load_relaxed(&self) -> T {
+        AtomicOps::load_with_ordering(&self.primitive, Ordering::Relaxed)
+    }
+
+    /// Loads the current value with sequentially consistent ordering.
+    #[must_use]
+    #[inline]
+    pub fn load_seq_cst(&self) -> T {
+        AtomicOps::load_with_ordering(&self.primitive, Ordering::SeqCst)
+    }
+
     /// Stores a new value.
     ///
     /// Uses `Release` ordering by default.
@@ -223,6 +248,61 @@ where
     #[inline]
     pub fn store(&self, value: T) {
         AtomicOps::store(&self.primitive, value);
+    }
+
+    /// Stores a value with relaxed ordering.
+    #[inline]
+    pub fn store_relaxed(&self, value: T) {
+        AtomicOps::store_with_ordering(&self.primitive, value, Ordering::Relaxed);
+    }
+
+    /// Stores a value with sequentially consistent ordering.
+    #[inline]
+    pub fn store_seq_cst(&self, value: T) {
+        AtomicOps::store_with_ordering(&self.primitive, value, Ordering::SeqCst);
+    }
+
+    /// Borrows this atomic with the requested read-modify-write ordering.
+    #[must_use]
+    #[inline]
+    pub fn rmw(&self, order: RmwOrder) -> Rmw<'_, T> {
+        Rmw::new(self, order)
+    }
+
+    /// Borrows this atomic with relaxed read-modify-write ordering.
+    #[must_use]
+    #[inline]
+    pub fn relaxed(&self) -> Rmw<'_, T> {
+        self.rmw(RmwOrder::Relaxed)
+    }
+
+    /// Borrows this atomic with sequentially consistent RMW ordering.
+    #[must_use]
+    #[inline]
+    pub fn seq_cst(&self) -> Rmw<'_, T> {
+        self.rmw(RmwOrder::SeqCst)
+    }
+
+    /// Consumes this atomic and returns its stored value.
+    #[must_use]
+    #[inline]
+    pub fn into_inner(self) -> T {
+        self.load()
+    }
+
+    /// Compares and exchanges the value, returning the old value or the
+    /// observed value on failure.
+    #[inline]
+    pub fn compare_exchange(&self, expected: T, new: T) -> Result<T, T> {
+        let (success, failure) = RmwOrder::AcqRel.pair();
+        AtomicOps::compare_exchange_with_ordering(&self.primitive, expected, new, success, failure)
+    }
+
+    /// Weak compare-exchange variant. This backend may provide a stronger
+    /// operation, but the result has the weak operation's success contract.
+    #[inline]
+    pub fn compare_exchange_weak(&self, expected: T, new: T) -> Result<T, T> {
+        self.compare_exchange(expected, new)
     }
 
     /// Swaps the current value with `value`.
@@ -579,28 +659,130 @@ where
     {
         AtomicOps::try_update_and_get(&self.primitive, f)
     }
-
-    /// Returns the raw backend atomic value.
-    ///
-    /// Use this method only when the default orderings are not appropriate
-    /// and the caller needs direct access to the backend atomic storage.
-    ///
-    /// # Returns
-    ///
-    /// A shared reference to the raw backend atomic value.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    /// use std::sync::atomic::Ordering;
-    ///
-    /// let atomic = Atomic::<i32>::new(0);
-    /// assert_eq!(atomic.inner().load(Ordering::Relaxed), 0);
-    /// ```
-    #[must_use]
-    #[inline]
-    pub fn inner(&self) -> &T::Inner {
-        T::inner(&self.primitive)
-    }
 }
+
+macro_rules! impl_const_new {
+    ($value:ty, $backend:ty) => {
+        impl Atomic<$value>
+        where
+            $value: AtomicValue<Primitive = $backend>,
+        {
+            /// Constructs a scalar atomic in a static initializer.
+            #[must_use]
+            #[inline]
+            pub const fn const_new(value: $value) -> Self {
+                Self {
+                    primitive: <$backend>::new(value),
+                }
+            }
+        }
+    };
+}
+
+macro_rules! impl_std_atomic_ref {
+    ($value:ty, $backend:ty, $std:ty) => {
+        impl Atomic<$value> {
+            /// Borrows the standard library atomic storage used by this type.
+            #[must_use]
+            #[inline]
+            pub fn as_std_atomic(&self) -> &$std {
+                self.primitive.inner()
+            }
+        }
+    };
+}
+
+macro_rules! impl_std_bits_ref {
+    ($value:ty, $backend:ty, $std:ty) => {
+        impl Atomic<$value> {
+            /// Borrows the integer atomic storage containing this float's bits.
+            #[must_use]
+            #[inline]
+            pub fn as_std_bits(&self) -> &$std {
+                self.primitive.inner()
+            }
+        }
+    };
+}
+
+impl_std_atomic_ref!(
+    bool,
+    super::atomic_bool::AtomicBoolBackend,
+    std::sync::atomic::AtomicBool
+);
+impl_std_atomic_ref!(
+    i8,
+    super::atomic_i8::AtomicI8Backend,
+    std::sync::atomic::AtomicI8
+);
+impl_std_atomic_ref!(
+    i16,
+    super::atomic_i16::AtomicI16Backend,
+    std::sync::atomic::AtomicI16
+);
+impl_std_atomic_ref!(
+    i32,
+    super::atomic_i32::AtomicI32Backend,
+    std::sync::atomic::AtomicI32
+);
+impl_std_atomic_ref!(
+    i64,
+    super::atomic_i64::AtomicI64Backend,
+    std::sync::atomic::AtomicI64
+);
+impl_std_atomic_ref!(
+    isize,
+    super::atomic_isize::AtomicIsizeBackend,
+    std::sync::atomic::AtomicIsize
+);
+impl_std_atomic_ref!(
+    u8,
+    super::atomic_u8::AtomicU8Backend,
+    std::sync::atomic::AtomicU8
+);
+impl_std_atomic_ref!(
+    u16,
+    super::atomic_u16::AtomicU16Backend,
+    std::sync::atomic::AtomicU16
+);
+impl_std_atomic_ref!(
+    u32,
+    super::atomic_u32::AtomicU32Backend,
+    std::sync::atomic::AtomicU32
+);
+impl_std_atomic_ref!(
+    u64,
+    super::atomic_u64::AtomicU64Backend,
+    std::sync::atomic::AtomicU64
+);
+impl_std_atomic_ref!(
+    usize,
+    super::atomic_usize::AtomicUsizeBackend,
+    std::sync::atomic::AtomicUsize
+);
+impl_std_bits_ref!(
+    f32,
+    super::atomic_f32::AtomicF32Backend,
+    std::sync::atomic::AtomicU32
+);
+impl_std_bits_ref!(
+    f64,
+    super::atomic_f64::AtomicF64Backend,
+    std::sync::atomic::AtomicU64
+);
+
+impl_const_new!(bool, super::atomic_bool::AtomicBoolBackend);
+impl_const_new!(f32, super::atomic_f32::AtomicF32Backend);
+impl_const_new!(f64, super::atomic_f64::AtomicF64Backend);
+impl_const_new!(i8, super::atomic_i8::AtomicI8Backend);
+impl_const_new!(i16, super::atomic_i16::AtomicI16Backend);
+impl_const_new!(i32, super::atomic_i32::AtomicI32Backend);
+impl_const_new!(i64, super::atomic_i64::AtomicI64Backend);
+impl_const_new!(i128, super::atomic_i128::AtomicI128Backend);
+impl_const_new!(isize, super::atomic_isize::AtomicIsizeBackend);
+impl_const_new!(u8, super::atomic_u8::AtomicU8Backend);
+impl_const_new!(u16, super::atomic_u16::AtomicU16Backend);
+impl_const_new!(u32, super::atomic_u32::AtomicU32Backend);
+impl_const_new!(u64, super::atomic_u64::AtomicU64Backend);
+impl_const_new!(u128, super::atomic_u128::AtomicU128Backend);
+impl_const_new!(usize, super::atomic_usize::AtomicUsizeBackend);
