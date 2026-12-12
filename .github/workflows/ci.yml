@@ -19,3 +19,37 @@ concurrency:
 jobs:
   rust-ci:
     uses: qubit-ltd/rs-infra-ci/.github/workflows/github-ci.yml@main
+    with:
+      cross-targets: '["i686-unknown-linux-gnu"]'
+
+  atomic128-native:
+    name: 128-bit native atomic (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Install Rust 1.100.1
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Test native 128-bit atomics
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target
+          QUBIT_ATOMIC_EXPECT_I128_LOCK_FREE: "true"
+        run: cargo +1.100.1 test --locked -p qubit-atomic --test atomic_tests atomic::atomic_i128_tests
+
+  atomic128-fallback:
+    name: 128-bit fallback (i686)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Install 32-bit linker and runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes gcc-multilib
+      - name: Install Rust 1.100.1 and i686 standard library
+        run: rustup toolchain install 1.100.1 --profile minimal --target i686-unknown-linux-gnu
+      - name: Test 128-bit fallback
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target
+          QUBIT_ATOMIC_EXPECT_I128_LOCK_FREE: "false"
+        run: |
+          cargo +1.100.1 test --locked --target i686-unknown-linux-gnu -p qubit-atomic --test atomic_tests atomic::atomic_i128_tests
+          cargo +1.100.1 test --locked --target i686-unknown-linux-gnu -p qubit-atomic --test atomic_tests atomic::atomic_u128_tests
