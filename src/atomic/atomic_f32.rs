@@ -25,20 +25,27 @@ use crate::atomic::atomic_ops::AtomicOps;
 /// # Memory Ordering Strategy
 ///
 /// Loads and stores use `Acquire` and `Release`, respectively. Swaps and CAS
-/// use `AcqRel` on success and `Acquire` on failure. CAS-based floating-point
-/// arithmetic and updates use the same success/failure pair. Integer counter
+/// use `AcqRel` on success and `Acquire` on failure. Their acquire read sides
+/// synchronize only when they observe a corresponding release store or release
+/// sequence; only successful RMWs have a release write side. Failed Acquire CAS
+/// operations relate only to the value they actually observe. CAS-based
+/// floating-point arithmetic and updates use the same success/failure pair. Integer counter
 /// add/sub/inc/dec operations instead default to `Relaxed`.
 ///
-/// - **Read operations** (`load`): Use `Acquire` ordering to ensure visibility
-///   of prior writes from other threads.
+/// - **Read operations** (`load`): Use `Acquire` ordering. This synchronizes
+///   with a `Release` store or its release sequence only when the load observes
+///   that store or sequence.
 ///
-/// - **Write operations** (`store`): Use `Release` ordering to ensure
-///   visibility of prior writes to other threads.
+/// - **Write operations** (`store`): Use `Release` ordering to publish prior
+///   writes to an acquire operation only when it observes this store or its
+///   release sequence.
 ///
 /// - **Read-Modify-Write operations** use `AcqRel` on success and `Acquire` on
-///   failure.
-/// - **CAS-based arithmetic** uses `AcqRel` on success and `Acquire` on each
-///   failed attempt.
+///   failure. The acquire read side synchronizes only when it observes a release
+///   operation or its release sequence; only a successful write side publishes
+///   prior writes. A failed Acquire CAS relates only to its observed value.
+/// - **CAS-based arithmetic** uses `AcqRel` on successful updates and `Acquire`
+///   on failed attempts, with the same conditional synchronization.
 ///
 /// # Implementation Details
 ///
@@ -126,9 +133,9 @@ impl AtomicF32 {
     ///
     /// # Memory Ordering
     ///
-    /// Uses `Acquire` ordering on the underlying `AtomicU32`. This ensures
-    /// that all writes from other threads that happened before a `Release`
-    /// store are visible after this load.
+    /// Uses `Acquire` ordering on the underlying `AtomicU32`. It synchronizes
+    /// with a release store or its release sequence only when this load observes
+    /// it; writes sequenced before that release are then visible after this load.
     ///
     /// # Returns
     ///
@@ -152,9 +159,8 @@ impl AtomicF32 {
     ///
     /// # Memory Ordering
     ///
-    /// Uses `Release` ordering on the underlying `AtomicU32`. This ensures
-    /// that all prior writes in this thread are visible to other threads
-    /// that perform an `Acquire` load.
+    /// Uses `Release` ordering to publish prior writes to an acquire operation
+    /// only when it observes this store or its release sequence.
     ///
     /// # Parameters
     ///
@@ -178,8 +184,9 @@ impl AtomicF32 {
     ///
     /// # Memory Ordering
     ///
-    /// Uses `AcqRel` ordering on the underlying `AtomicU32`. This provides
-    /// full synchronization for this read-modify-write operation.
+    /// Uses `AcqRel` ordering on the underlying `AtomicU32`. Its acquire read
+    /// side synchronizes only when it reads from a release operation or its
+    /// release sequence; its successful write side publishes prior writes.
     ///
     /// # Parameters
     ///
@@ -218,10 +225,12 @@ impl AtomicF32 {
     ///
     /// # Memory Ordering
     ///
-    /// - **Success**: Uses `AcqRel` ordering on the underlying `AtomicU32` to
-    ///   ensure full synchronization when the exchange succeeds.
-    /// - **Failure**: Uses `Acquire` ordering to observe the actual value
-    ///   written by another thread.
+    /// - **Success**: The acquire read side synchronizes only if it reads from
+    ///   a release operation or its release sequence; the successful write
+    ///   side publishes prior writes.
+    /// - **Failure**: Uses `Acquire` ordering for the value actually observed.
+    ///   It synchronizes only if that value came from a release operation or
+    ///   its release sequence.
     ///
     /// # Parameters
     ///

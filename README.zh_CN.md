@@ -456,12 +456,12 @@ fn main() {
 | `load()` | 加载当前值 | 基础值 atomic：Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
 | `store(value)` | 存储新值 | 基础值 atomic：Release；`AtomicRef<T>`：ArcSwap 默认策略 |
 | `swap(value)` | 交换值，返回旧值 | 基础值 atomic：AcqRel；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `compare_set(current, new)` | CAS 操作，显式返回成功或失败 | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `compare_and_exchange(current, new)` | CAS 操作，返回观察值 | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `fetch_update(f)` | 函数式更新，返回旧值 | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `update_and_get(f)` | 函数式更新，返回新值 | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `try_update(f)` | 条件函数式更新，返回 `Option<旧值>` | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `try_update_and_get(f)` | 条件函数式更新，返回 `Option<新值>` | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `compare_set(current, new)` | CAS 操作，显式返回成功或失败 | 整数和布尔基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `compare_and_exchange(current, new)` | CAS 操作，返回观察值 | 整数和布尔基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `fetch_update(f)` | 函数式更新，返回旧值 | 整数和布尔基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `update_and_get(f)` | 函数式更新，返回新值 | 整数和布尔基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `try_update(f)` | 条件函数式更新，返回 `Option<旧值>` | 整数和布尔基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `try_update_and_get(f)` | 条件函数式更新，返回 `Option<新值>` | 整数和布尔基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
 | `inner()` | 访问底层后端类型 | - |
 
 ### 基础值 weak CAS 操作
@@ -574,7 +574,7 @@ fn main() {
 `AtomicRef<T>` 的同步由 `arc-swap` 默认策略提供，不能从这些表格推断它的精确内存序。具体内存序和指令委托给后端，不属于本 crate API 保证。引用读取返回一致的快照，
 但不保证是全局最新值。
 
-`AtomicRef<T>` 按 `Arc` 指针身份比较，而不是比较 `T` 内的值。compare-set 失败时，候选 `Arc` 会被消耗并在方法返回时释放；成功替换后，被替换的值会在最后一个所有者释放时析构。`store` 和 CAS 先发布新指针，再可能运行旧值的析构函数，因此析构 panic 发生时原子变更仍已提交。更新回调先计算候选再尝试 CAS，回调 panic 表示本次操作尚未提交；发生竞争时回调可能再次运行。返回的 `Arc` 和 guard 会在各自所有权或 guard 生命周期内保持快照有效。
+`AtomicRef<T>` 按 `Arc` 指针身份比较，而不是比较 `T` 内的值。`compare_set` 失败会消耗候选 `Arc`；如果它是最后一个引用，析构会在返回 `Err(actual)` 前运行，析构 panic 会使本次尝试未提交且无法返回失败结果。`compare_and_exchange` 返回观察值：成功时是旧存储 `Arc`，失败时是观察到的当前 `Arc`。无论结果如何都会消耗候选；CAS 不匹配时会先释放候选再返回观察值，因此若候选是最后一个引用，其析构可能先 panic，本次尝试仍未提交。`store` 可能在发布新值后析构被替换的值，因此析构 panic 可能发生在提交之后。`swap` 将被替换的 `Arc` 返回给调用方，由调用方持有并决定何时析构；`swap` 本身不会析构这个返回引用。返回新引用的更新方法可能在提交后析构旧值；返回旧引用的方法则把观察值交给调用方。更新回调先计算候选再尝试 CAS；回调 panic 表示本次尝试尚未提交，竞争可能导致回调重试。其他写入和回调副作用不会回滚。返回的 `Arc` 和 guard 会在各自所有权或 guard 生命周期内保持快照有效。
 
 `AtomicRef<T>` 按 `Arc` 指针身份比较。例如，调用方保留对 A 的快照，而存储引用经历
 A → B → A 并重新安装同一个 `Arc` A；此时使用旧 A 快照的 CAS 仍可能成功，因为指针匹配，
@@ -584,10 +584,10 @@ A → B → A 并重新安装同一个 `Arc` A；此时使用旧 A 快照的 CAS
 
 | 操作类型 | 默认内存序 | 原因 |
 |---------|-----------|------|
-| **纯读操作** (`load()`) | `Acquire` | 当读取观察到 release sequence 时，后续操作可观察该 release 之前发布的数据；不保证读到全局最新值 |
+| **纯读操作** (`load()`) | `Acquire` | 仅当读取观察到 release store 或其 release sequence 时建立同步；不保证读到全局最新值 |
 | **纯写操作** (`store()`) | `Release` | 向观察到该 store 或其 release sequence 的 acquire 操作发布先前写入 |
-| **读-改-写操作** (`swap()`、CAS) | `AcqRel` | 从观察到的 release 获取数据，并通过成功修改发布先前写入 |
-| **`Atomic<T>` 计数加减操作** (`fetch_inc()`、`fetch_dec()`、`fetch_add()`、`fetch_sub()`) | `Relaxed` | 纯指标场景，无需同步其他数据 |
+| **读-改-写操作** (`swap()`、CAS) | `AcqRel` | 读侧仅在读取自 release 或其 release sequence 时建立同步；成功写侧发布先前写入。Acquire 失败 CAS 仅关联实际观察值 |
+| **整数 `Atomic<T>` 计数加减操作** (`fetch_inc()`、`fetch_dec()`、`fetch_add()`、`fetch_sub()`) | `Relaxed` | 纯指标场景，无需同步其他数据 |
 | **显式内存序整数计数加减** (`fetch_*_with_ordering`) | 调用方指定 | 计数值作为状态信号时需要显式同步语义 |
 | **整数 CAS 算术和更新** (`fetch_mul()`、`fetch_div()` 及更新、累积方法) | 成功 `AcqRel` / 失败 `Acquire` | CAS 重试语义 |
 | **浮点算术和更新** | 成功 `AcqRel` / 失败 `Acquire` | CAS 重试语义 |

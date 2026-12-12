@@ -460,12 +460,12 @@ fn main() {
 | `load()` | Load current value | Primitive atomics: Acquire; `AtomicRef<T>`: ArcSwap default strategy |
 | `store(value)` | Store new value | Primitive atomics: Release; `AtomicRef<T>`: ArcSwap default strategy |
 | `swap(value)` | Swap value, return old | Primitive atomics: AcqRel; `AtomicRef<T>`: ArcSwap default strategy |
-| `compare_set(current, new)` | CAS operation, return explicit success/failure | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `compare_and_exchange(current, new)` | CAS operation, return observed value | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `fetch_update(f)` | Functional update, return old | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `update_and_get(f)` | Functional update, return new | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `try_update(f)` | Conditional functional update, return `Option<old>` | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `try_update_and_get(f)` | Conditional functional update, return `Option<new>` | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `compare_set(current, new)` | CAS operation, return explicit success/failure | integer and boolean primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `compare_and_exchange(current, new)` | CAS operation, return observed value | integer and boolean primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `fetch_update(f)` | Functional update, return old | integer and boolean primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `update_and_get(f)` | Functional update, return new | integer and boolean primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `try_update(f)` | Conditional functional update, return `Option<old>` | integer and boolean primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `try_update_and_get(f)` | Conditional functional update, return `Option<new>` | integer and boolean primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
 | `inner()` | Access underlying backend type | - |
 
 ### Primitive Weak CAS Operations
@@ -586,7 +586,7 @@ ordering from these tables. Its exact ordering and instructions are delegated to
 part of this crate API. Reference loads provide a coherent snapshot, not a
 guarantee of the globally newest value.
 
-`AtomicRef<T>` compares `Arc` pointer identity, not the value inside `T`. A failed compare-set consumes and drops the candidate `Arc` as the method returns; a successful replacement may drop the displaced value when its final owner is released. `store` and CAS publish the new pointer before any displaced `T` destructor runs, so a destructor panic can unwind after the atomic change has committed. Update callbacks compute a candidate before attempting CAS, so a callback panic leaves this operation uncommitted; callbacks can run again after contention. Returned `Arc`s and guards keep their snapshots alive for their respective ownership/guard lifetimes. For example, a caller can keep
+`AtomicRef<T>` compares `Arc` pointer identity, not the value inside `T`. A failed `compare_set` consumes the candidate `Arc`; if it is the last owner, its destructor runs before `Err(actual)` can be returned, and a destructor panic means this attempt did not commit and no failure result is returned. `compare_and_exchange` returns the observation: on success that is the old stored `Arc`, and on failure it is the observed current `Arc`. The candidate is consumed either way; on a mismatch it is dropped before the observation returns, so its last-owner destructor can panic first and the attempt remains uncommitted. `store` may destroy the displaced value after publishing the replacement, so a destructor panic can unwind after commit. `swap` returns the displaced `Arc` to the caller, which owns it and controls when it is dropped; `swap` itself does not destroy that returned reference. Updates that return a new reference may destroy displaced values after commit, while methods returning the old reference hand that observation to the caller. Update callbacks compute candidates before CAS; a callback panic leaves that attempt uncommitted, and contention may invoke the callback again. Other writes and callback side effects are not rolled back. Returned `Arc`s and guards keep snapshots alive for their respective ownership/guard lifetimes. For example, a caller can keep
 an `Arc` A snapshot while the stored reference changes A → B → A by
 reinstalling that same `Arc`. A CAS using the old A snapshot can then succeed:
 the pointer matches, even though an intervening update occurred. The retained
@@ -598,10 +598,10 @@ this semantic boundary.
 
 | Operation Type | Default Ordering | Reason |
 |---------------|------------------|--------|
-| **Pure Read** (`load()`) | `Acquire` | If the load observes a release sequence, subsequent operations observe data published before that release; it does not guarantee the globally newest value |
+| **Pure Read** (`load()`) | `Acquire` | Synchronizes with a release store or its release sequence only if the load observes it; does not guarantee the globally newest value |
 | **Pure Write** (`store()`) | `Release` | Publish prior writes to an acquire operation that observes this store or its release sequence |
-| **Read-Modify-Write** (`swap()`, CAS) | `AcqRel` | Acquire from an observed release and publish prior writes through the successful modification |
-| **`Atomic<T>` counter arithmetic** (`fetch_inc()`, `fetch_dec()`, `fetch_add()`, `fetch_sub()`) | `Relaxed` | Pure metrics; no need to sync other data |
+| **Read-Modify-Write** (`swap()`, CAS) | `AcqRel` | Read side synchronizes only when it reads from a release or its release sequence; successful write side publishes prior writes. Failed Acquire CAS relates only to its observed value |
+| **Integer `Atomic<T>` counter arithmetic** (`fetch_inc()`, `fetch_dec()`, `fetch_add()`, `fetch_sub()`) | `Relaxed` | Pure metrics; no need to sync other data |
 | **Ordered integer counter arithmetic** (`fetch_*_with_ordering`) | Caller-provided | State-signal counters that need explicit synchronization |
 | **Integer CAS-based arithmetic and updates** (`fetch_mul()`, `fetch_div()`, update and accumulate methods) | Success `AcqRel` / failure `Acquire` | CAS retry semantics |
 | **Floating-point arithmetic and updates** | Success `AcqRel` / failure `Acquire` | CAS retry semantics |

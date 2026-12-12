@@ -26,13 +26,22 @@ use arc_swap::Guard;
 /// API does not promise particular atomic instructions or a globally newest
 /// snapshot.
 ///
-/// A compare-set consumes its candidate `Arc` on either result; on failure the
-/// candidate is dropped as the call returns. A displaced value can be destroyed
-/// after the new pointer has been published, so a destructor panic can unwind
-/// after the operation has committed. Update callbacks compute candidates
-/// before CAS; a callback panic leaves that attempt uncommitted, and contention
-/// can invoke the callback again. Returned `Arc`s and guards keep snapshots
-/// alive for their ownership or guard lifetime.
+/// CAS methods consume their candidate `Arc`. If a failed `compare_set` drops
+/// its last candidate owner, that destructor runs before `Err(actual)` can be
+/// returned; a panic there means this attempt did not commit and no failure
+/// result is returned. `compare_and_exchange` returns the observed `Arc`: the
+/// old stored reference on success or the current reference on failure. On a
+/// mismatch, its candidate is dropped before the observation is returned; if
+/// it is the last owner, its destructor can panic first and the attempt remains
+/// uncommitted. `store` and updates returning the new reference may destroy a
+/// displaced value after publishing the replacement, so a destructor panic can
+/// unwind after commit. `swap` returns the displaced `Arc` to the caller, which
+/// owns it and controls when it is dropped; methods returning the old reference
+/// likewise transfer that observation to the caller. Update callbacks compute
+/// candidates before CAS; a callback panic leaves that attempt uncommitted,
+/// contention may invoke it again, and other writes or callback side effects
+/// are not rolled back. Returned `Arc`s and guards keep snapshots alive for
+/// their ownership or guard lifetime.
 ///
 /// # Implementation Details
 ///
@@ -263,6 +272,10 @@ impl<T> AtomicRef<T> {
     ///
     /// * `value` - The new reference to set.
     ///
+    /// Replacing the stored reference may release its last owner after the new
+    /// pointer is published. A destructor panic can therefore unwind after the
+    /// store has committed.
+    ///
     /// # Examples
     ///
     /// ```rust
@@ -287,9 +300,8 @@ impl<T> AtomicRef<T> {
     ///
     /// # Returns
     ///
-    /// The old reference. The replaced value may be destroyed when its final
-    /// owner is released. A destructor panic can unwind after the replacement
-    /// has already committed.
+    /// The displaced `Arc`. The caller owns this reference and controls when it
+    /// is dropped; this method does not destroy the returned reference.
     ///
     /// # Examples
     ///
@@ -327,7 +339,11 @@ impl<T> AtomicRef<T> {
     ///
     /// Returns `Err(actual)` with the observed current reference when the
     /// pointer comparison fails. On failure, `new` is not installed and the
-    /// candidate `Arc` is consumed and dropped as this call returns.
+    /// candidate `Arc` is consumed. If it is the last owner, its destructor
+    /// runs before this method returns `Err(actual)`; a destructor panic leaves
+    /// this attempt uncommitted and prevents the failure result from returning.
+    /// On success, the old stored `Arc` is released internally after the new
+    /// pointer is installed, so its destructor may panic after commit.
     ///
     /// # Note
     ///
@@ -372,10 +388,14 @@ impl<T> AtomicRef<T> {
     ///
     /// # Returns
     ///
-    /// The reference observed before the operation completed. If it is pointer
-    /// equal to `current`, the exchange succeeded and `new` was stored.
-    /// Otherwise, it is the actual current reference that prevented the
-    /// exchange.
+    /// The reference observed before the operation completed. If pointer-equal
+    /// to `current`, the exchange succeeded and this is the old stored `Arc`;
+    /// otherwise it is the current `Arc` that prevented the exchange. The
+    /// candidate `new` is consumed on either result. On success the returned
+    /// old `Arc` keeps that value alive. On failure, the candidate is dropped
+    /// before the observed `Arc` is returned; if it is the last owner, its
+    /// destructor can panic before the observation returns, and the attempt
+    /// did not commit. Otherwise the observed `Arc` is returned to the caller.
     ///
     /// # Note
     ///
@@ -414,7 +434,10 @@ impl<T> AtomicRef<T> {
     /// The old reference before the update.
     ///
     /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
+    /// CAS retries. A closure panic leaves its current attempt uncommitted, but
+    /// does not roll back other writes or side effects performed by the closure.
+    /// A successful replacement may release the old stored reference after
+    /// commit; its destructor can panic after the update has committed.
     ///
     /// # Type Parameters
     ///
@@ -460,7 +483,10 @@ impl<T> AtomicRef<T> {
     /// The reference committed by the successful update.
     ///
     /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
+    /// CAS retries. A closure panic leaves its current attempt uncommitted, but
+    /// does not roll back other writes or side effects performed by the closure.
+    /// A successful replacement may release the old stored reference after
+    /// commit; its destructor can panic after the update has committed.
     ///
     /// # Type Parameters
     ///
@@ -509,7 +535,10 @@ impl<T> AtomicRef<T> {
     /// rejects the observed current reference.
     ///
     /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
+    /// CAS retries. A closure panic leaves its current attempt uncommitted, but
+    /// does not roll back other writes or side effects performed by the closure.
+    /// A successful replacement may release the old stored reference after
+    /// commit; its destructor can panic after the update has committed.
     ///
     /// # Type Parameters
     ///
@@ -566,7 +595,10 @@ impl<T> AtomicRef<T> {
     /// rejects the observed current reference.
     ///
     /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
+    /// CAS retries. A closure panic leaves its current attempt uncommitted, but
+    /// does not roll back other writes or side effects performed by the closure.
+    /// A successful replacement may release the old stored reference after
+    /// commit; its destructor can panic after the update has committed.
     ///
     /// # Type Parameters
     ///
