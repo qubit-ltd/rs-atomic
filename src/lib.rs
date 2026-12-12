@@ -86,3 +86,15 @@ pub use atomic::AtomicSignedCount;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "markdown_fences.rs"]
+mod markdown_fences;
+
+#[cfg(doctest)]
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/readme_en.md"))]
+mod readme_en {}
+
+#[cfg(doctest)]
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/readme_zh_cn.md"))]
+mod readme_zh_cn {}

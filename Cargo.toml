@@ -13,9 +13,11 @@ keywords = ["atomic", "concurrent", "lock-free", "thread-safe", "qubit"]
 categories = ["concurrency", "data-structures"]
 include = [
     "/Cargo.toml",
+    "/build.rs",
     "/LICENSE",
     "/README.md",
     "/README.zh_CN.md",
+    "/src/markdown_fences.rs",
     "/src/**",
     "/doc/**",
     "/examples/**",

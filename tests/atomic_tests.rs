@@ -7,4 +7,26 @@
 // =============================================================================
 
 mod atomic;
-mod markdown_tests;
+
+#[test]
+fn test_readme_dependency_version_matches_package() {
+    let version = env!("CARGO_PKG_VERSION");
+    let mut version_parts = version.split('.');
+    let major = version_parts
+        .next()
+        .expect("package version has a major component");
+    let minor = version_parts
+        .next()
+        .expect("package version has a minor component");
+    let expected = format!("qubit-atomic = \"{major}.{minor}\"");
+
+    for readme in [
+        include_str!("../README.md"),
+        include_str!("../README.zh_CN.md"),
+    ] {
+        assert!(
+            readme.contains(&expected),
+            "README dependency must match {expected}"
+        );
+    }
+}
