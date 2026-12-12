@@ -766,7 +766,11 @@ fn test_load_guard_observes_one_published_snapshot() {
         Ok(()) => {}
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             drop(ready_receiver);
-            reader.join().expect("snapshot reader should complete");
+            let reader_result = reader.join();
+            assert!(
+                reader_result.is_ok(),
+                "snapshot reader disconnected before signaling readiness; reader panicked before sending"
+            );
             panic!("snapshot reader disconnected before signaling readiness");
         }
         Err(mpsc::RecvTimeoutError::Timeout) => {
