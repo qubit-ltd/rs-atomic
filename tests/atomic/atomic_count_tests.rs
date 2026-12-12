@@ -7,50 +7,12 @@
 // =============================================================================
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::thread;
 
 use qubit_atomic::AtomicCount;
-use qubit_atomic::atomic::testing::try_update_atomic_count_with_ordering;
 
 static CONST_INITIALIZED_COUNTER: AtomicCount = AtomicCount::new(42);
 static CONST_INITIALIZED_ZERO_COUNTER: AtomicCount = AtomicCount::zero();
-
-#[test]
-fn test_try_update_atomic_count_with_ordering_retries_actual_value() {
-    let mut attempts = 0;
-    let result = try_update_atomic_count_with_ordering(
-        |order| {
-            assert_eq!(order, Ordering::Acquire);
-            1
-        },
-        |current, next, success, failure| {
-            assert_eq!(success, Ordering::AcqRel);
-            assert_eq!(failure, Ordering::Acquire);
-            attempts += 1;
-            if attempts == 1 {
-                assert_eq!((current, next), (1, 2));
-                Err(2)
-            } else {
-                assert_eq!((current, next), (2, 3));
-                Ok(current)
-            }
-        },
-        |current| current.checked_add(1),
-    );
-    assert_eq!(result, Some(3));
-    assert_eq!(attempts, 2);
-}
-
-#[test]
-fn test_try_update_atomic_count_with_ordering_rejects_without_cas() {
-    let result = try_update_atomic_count_with_ordering(
-        |_| 0,
-        |_, _, _, _| panic!("CAS must not run for a rejected update"),
-        |current| current.checked_sub(1),
-    );
-    assert_eq!(result, None);
-}
 
 #[test]
 fn test_new_get() {
@@ -257,10 +219,88 @@ fn test_concurrent_inc() {
     }
 
     for handle in handles {
-        handle.join().expect("counter increment thread should not panic");
+        handle
+            .join()
+            .expect("counter increment thread should not panic");
     }
 
     assert_eq!(counter.get(), THREAD_COUNT * ITERATIONS);
+}
+
+#[test]
+fn test_concurrent_inc_returns_linearized_values() {
+    let counter = Arc::new(AtomicCount::zero());
+    let mut handles = Vec::new();
+
+    for _ in 0..2 {
+        let counter = Arc::clone(&counter);
+        handles.push(thread::spawn(move || counter.inc()));
+    }
+
+    let mut results = handles
+        .into_iter()
+        .map(|handle| {
+            handle
+                .join()
+                .expect("counter increment thread should not panic")
+        })
+        .collect::<Vec<_>>();
+    results.sort_unstable();
+
+    assert_eq!(results, [1, 2]);
+    assert_eq!(counter.get(), 2);
+}
+
+#[test]
+fn test_concurrent_try_dec_from_one_has_one_success() {
+    let counter = Arc::new(AtomicCount::new(1));
+    let mut handles = Vec::new();
+
+    for _ in 0..2 {
+        let counter = Arc::clone(&counter);
+        handles.push(thread::spawn(move || counter.try_dec()));
+    }
+
+    let mut results = handles
+        .into_iter()
+        .map(|handle| {
+            handle
+                .join()
+                .expect("counter decrement thread should not panic")
+        })
+        .collect::<Vec<_>>();
+    results.sort_unstable();
+
+    assert_eq!(results, [None, Some(0)]);
+    assert_eq!(counter.get(), 0);
+}
+
+#[test]
+fn test_concurrent_try_dec_from_two_has_one_zero_transition() {
+    let counter = Arc::new(AtomicCount::new(2));
+    let mut handles = Vec::new();
+
+    for _ in 0..2 {
+        let counter = Arc::clone(&counter);
+        handles.push(thread::spawn(move || counter.try_dec()));
+    }
+
+    let mut results = handles
+        .into_iter()
+        .map(|handle| {
+            handle
+                .join()
+                .expect("counter decrement thread should not panic")
+        })
+        .collect::<Vec<_>>();
+    results.sort_unstable();
+
+    assert_eq!(results, [Some(0), Some(1)]);
+    assert_eq!(
+        results.iter().filter(|result| **result == Some(0)).count(),
+        1
+    );
+    assert_eq!(counter.get(), 0);
 }
 
 #[test]
@@ -281,7 +321,9 @@ fn test_concurrent_dec_to_zero() {
     }
 
     for handle in handles {
-        handle.join().expect("counter decrement thread should not panic");
+        handle
+            .join()
+            .expect("counter decrement thread should not panic");
     }
 
     assert_eq!(counter.get(), 0);

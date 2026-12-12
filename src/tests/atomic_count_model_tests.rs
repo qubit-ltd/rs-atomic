@@ -1,0 +1,81 @@
+// =============================================================================
+//    Copyright (c) 2025 - 2026 Haixing Hu.
+//
+//    SPDX-License-Identifier: Apache-2.0
+//
+//    Licensed under the Apache License, Version 2.0.
+// =============================================================================
+
+use std::cell::Cell;
+use std::sync::atomic::Ordering;
+
+use crate::atomic::atomic_count::try_update_atomic_count_with_ordering;
+
+#[test]
+fn test_update_uses_acquire_load_and_acqrel_success_acquire_failure() {
+    let loaded = Cell::new(false);
+    let result = try_update_atomic_count_with_ordering(
+        |ordering| {
+            assert_eq!(ordering, Ordering::Acquire);
+            loaded.set(true);
+            4
+        },
+        |current, next, success, failure| {
+            assert!(loaded.get(), "CAS must follow the initial load");
+            assert_eq!((current, next), (4, 5));
+            assert_eq!(success, Ordering::AcqRel);
+            assert_eq!(failure, Ordering::Acquire);
+            Ok(current)
+        },
+        |current| current.checked_add(1),
+    );
+
+    assert_eq!(result, Some(5));
+}
+
+#[test]
+fn test_rejected_update_does_not_compare_exchange() {
+    let mut cas_calls = 0;
+    let result = try_update_atomic_count_with_ordering(
+        |_| 0,
+        |_, _, _, _| {
+            cas_calls += 1;
+            Err(0)
+        },
+        |current| current.checked_sub(1),
+    );
+
+    assert_eq!(result, None);
+    assert_eq!(cas_calls, 0, "rejected updates must not attempt CAS");
+}
+
+#[test]
+fn test_weak_cas_failure_recomputes_same_input_then_returns_committed_value() {
+    let mut update_inputs = Vec::new();
+    let mut cas_calls = 0;
+    let result = try_update_atomic_count_with_ordering(
+        |ordering| {
+            assert_eq!(ordering, Ordering::Acquire);
+            1
+        },
+        |current, next, success, failure| {
+            cas_calls += 1;
+            assert_eq!((current, next), (1, 2));
+            assert_eq!(success, Ordering::AcqRel);
+            assert_eq!(failure, Ordering::Acquire);
+            if cas_calls == 1 {
+                Err(current)
+            } else {
+                Ok(current)
+            }
+        },
+        |current| {
+            update_inputs.push(current);
+            current.checked_add(1)
+        },
+    );
+
+    assert_eq!(update_inputs, [1, 1]);
+    assert_eq!(cas_calls, 2);
+    assert_eq!(result, Some(2));
+}

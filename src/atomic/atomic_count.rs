@@ -17,51 +17,8 @@ use std::sync::atomic::Ordering;
 
 /// Applies a checked update through the production weak-CAS retry loop.
 ///
-/// This hidden test bridge lets Loom supply instrumented atomic operations
-/// while exercising the same retry core used by [`AtomicCount`].
-///
-/// # Type Parameters
-///
-/// * `L` - Callback that loads the current counter value.
-/// * `C` - Callback that attempts a weak compare-exchange.
-/// * `F` - Callback that computes the next value or rejects the update.
-///
-/// # Parameters
-///
-/// * `load_acquire` - Loads the current value with acquire ordering.
-/// * `compare_exchange_weak_acqrel_acquire` - Performs weak CAS with
-///   acquire-release success ordering and acquire failure ordering.
-/// * `update` - Maps the observed value to a proposed next value, or returns
-///   `None` to reject the update.
-///
-/// # Returns
-///
-/// `Some(new_value)` after a successful update, or `None` when `update`
-/// rejects the observed value. The update and CAS callbacks may run more than
-/// once when a weak CAS fails.
-#[doc(hidden)]
-pub fn try_update_atomic_count<L, C, F>(
-    mut load_acquire: L,
-    mut compare_exchange_weak_acqrel_acquire: C,
-    mut update: F,
-) -> Option<usize>
-where
-    L: FnMut() -> usize,
-    C: FnMut(usize, usize) -> Result<usize, usize>,
-    F: FnMut(usize) -> Option<usize>,
-{
-    try_update_atomic_count_with_ordering(
-        |_| load_acquire(),
-        |current, next, _, _| compare_exchange_weak_acqrel_acquire(current, next),
-        &mut update,
-    )
-}
-
-/// Applies a checked update through the production weak-CAS retry loop.
-///
-/// This hidden bridge lets instrumented atomics exercise the same ordering
-/// strategy and retry core used by [`AtomicCount`]. It is intended for
-/// integration and model tests, not downstream application code.
+/// The callbacks let private tests inject atomic behavior while sharing the
+/// ordering strategy and retry core used by [`AtomicCount`].
 ///
 /// # Type Parameters
 ///
@@ -86,8 +43,7 @@ where
 /// used for the next update attempt. The load callback runs once; the update
 /// callback and compare-exchange callback may run repeatedly after CAS
 /// failures, so they should not rely on being called exactly once.
-#[doc(hidden)]
-pub fn try_update_atomic_count_with_ordering<L, C, F>(
+pub(crate) fn try_update_atomic_count_with_ordering<L, C, F>(
     mut load: L,
     mut compare_exchange_weak: C,
     mut update: F,

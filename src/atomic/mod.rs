@@ -18,7 +18,7 @@ mod arc_atomic_signed_count;
 #[allow(clippy::module_inception)]
 mod atomic;
 mod atomic_bool;
-mod atomic_count;
+pub(crate) mod atomic_count;
 mod atomic_f32;
 mod atomic_f64;
 mod atomic_i128;
@@ -50,14 +50,6 @@ pub use atomic::Atomic;
 pub use atomic_count::AtomicCount;
 pub use atomic_ref::AtomicRef;
 pub use atomic_signed_count::AtomicSignedCount;
-
-/// Hidden implementation hooks used by integration and model tests.
-#[doc(hidden)]
-pub mod testing {
-
-    pub use super::atomic_count::try_update_atomic_count;
-    pub use super::atomic_count::try_update_atomic_count_with_ordering;
-}
 
 /// Concrete primitive atomic wrappers for const initialization use cases.
 ///
