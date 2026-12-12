@@ -325,6 +325,44 @@ fn test_try_update_and_get_retry_paths() {
     assert_eq!(double_atomic.load(), 22.0);
 }
 
+macro_rules! assert_retry_then_reject {
+    ($method:ident, $type:ty, $initial:expr, $raced:expr, $candidate:expr) => {{
+        let atomic = Atomic::<$type>::new($initial);
+        let mut history = Vec::new();
+        let result = atomic.$method(|current| {
+            history.push(current);
+            if history.len() == 1 {
+                atomic.store($raced);
+                Some($candidate)
+            } else {
+                None
+            }
+        });
+
+        assert_eq!(history, [$initial, $raced]);
+        assert_eq!(result, None);
+        assert_eq!(atomic.load(), $raced);
+    }};
+}
+
+#[test]
+fn test_try_update_retry_then_reject() {
+    assert_retry_then_reject!(try_update, i32, 1, 7, 2);
+    assert_retry_then_reject!(try_update, u128, 1, 7, 2);
+    assert_retry_then_reject!(try_update, bool, false, true, true);
+    assert_retry_then_reject!(try_update, f32, 1.0, 7.0, 2.0);
+    assert_retry_then_reject!(try_update, f64, 1.0, 7.0, 2.0);
+}
+
+#[test]
+fn test_try_update_and_get_retry_then_reject() {
+    assert_retry_then_reject!(try_update_and_get, i32, 1, 7, 2);
+    assert_retry_then_reject!(try_update_and_get, u128, 1, 7, 2);
+    assert_retry_then_reject!(try_update_and_get, bool, false, true, true);
+    assert_retry_then_reject!(try_update_and_get, f32, 1.0, 7.0, 2.0);
+    assert_retry_then_reject!(try_update_and_get, f64, 1.0, 7.0, 2.0);
+}
+
 #[test]
 fn test_update_closures_accept_fn_mut() {
     {
