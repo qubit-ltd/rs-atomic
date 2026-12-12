@@ -26,9 +26,42 @@ use super::atomic_ops::AtomicOps;
 
 /// Runs a conditional update for any scalar backend using explicit orderings.
 ///
-/// Concrete integer adapters below use their backend's native conditional
-/// update operation. Generic scalar APIs use this helper because their value
-/// type may also be boolean or floating point.
+/// It reads the current value, asks `f` for a candidate, then retries a strong
+/// compare-exchange with the value observed after each failure. Consequently,
+/// `f` may run repeatedly, including after spurious backend failures, and must
+/// not rely on an exact call count or perform externally visible side effects.
+/// A callback rejection is linearized by the read or failed CAS that supplied
+/// its value; a commit is linearized by the successful CAS. The helper returns
+/// the successful CAS's previous value or the rejected observation. Concrete
+/// integer adapters use native conditional-update operations; generic scalar
+/// APIs use this helper for integer, boolean, and floating-point values.
+///
+/// # Type Parameters
+///
+/// * `P` - An atomic backend supporting ordered load and compare-exchange.
+/// * `F` - A callback that proposes a candidate or rejects an observation.
+///
+/// # Parameters
+///
+/// * `primitive` - The atomic backend to update.
+/// * `success` - Ordering used by the committing compare-exchange.
+/// * `failure` - Ordering used by initial and retry reads and failed CASes.
+/// * `f` - Returns `Some(candidate)` to attempt a commit or `None` to reject.
+///
+/// # Returns
+///
+/// Returns `Ok(previous)` after a successful commit, or `Err(observed)` when
+/// `f` rejects that observation. The rejected value may be stale on return.
+///
+/// # Errors
+///
+/// Returns `Err(observed)` when `f` returns `None`; the rejected attempt does
+/// not write to the atomic.
+///
+/// # Panics
+///
+/// Propagates a panic from `f`. The panicking attempt does not update the
+/// atomic, but it cannot roll back writes performed by `f` or other threads.
 pub(crate) fn try_update_with_ordering<P, F>(
     primitive: &P,
     success: Ordering,

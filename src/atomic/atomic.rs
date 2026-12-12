@@ -22,6 +22,8 @@ mod number_ops;
 mod integer_ops;
 // Provides logical methods for boolean values.
 mod bool_ops;
+// Implements conditional scalar update methods.
+mod update;
 // Implements standard traits for the atomic wrapper.
 mod trait_impls;
 
@@ -501,23 +503,33 @@ where
         AtomicOps::compare_exchange_weak(&self.primitive, current, new)
     }
 
-    /// Updates the value with a function and returns the previous value.
+    /// Applies an infallible transformation until its candidate is committed,
+    /// then returns the previous value.
     ///
-    /// The update uses a CAS loop until it succeeds. The closure may be called
-    /// more than once under contention.
+    /// The closure receives the current value and returns a replacement. The
+    /// compare-exchange loop may call it repeatedly after contention or a
+    /// spurious backend failure, so it must not perform externally visible
+    /// side effects or depend on an exact call count. Success linearizes at
+    /// the successful CAS. This method uses AcqRel ordering for successful
+    /// updates and Acquire ordering for reads and failed CASes.
     ///
     /// # Type Parameters
     ///
-    /// * `F` - An update closure that may be called multiple times during CAS
-    ///   retries under contention.
+    /// * `F` - An `FnMut(T) -> T` transformation that may run more than once.
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that maps the current value to the next value.
+    /// * `f` - Computes a replacement for the value observed by this attempt.
     ///
     /// # Returns
     ///
-    /// The value before the successful update.
+    /// Returns the value observed before the successful update, as supplied
+    /// to the closure for the committing attempt.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `f` panics. That attempt performs no update, but writes that
+    /// `f` or other threads already performed are not rolled back.
     ///
     /// # Examples
     ///
@@ -536,23 +548,33 @@ where
         AtomicOps::fetch_update(&self.primitive, f)
     }
 
-    /// Updates the value with a function and returns the new value.
+    /// Applies an infallible transformation until its candidate is committed,
+    /// then returns that committed candidate.
     ///
-    /// The update uses a CAS loop until it succeeds. The closure may be called
-    /// more than once under contention.
+    /// The closure receives the current value and returns a replacement. The
+    /// compare-exchange loop may call it repeatedly after contention or a
+    /// spurious backend failure, so it must not perform externally visible
+    /// side effects or depend on an exact call count. Success linearizes at
+    /// the successful CAS; this method returns its candidate without loading
+    /// again. It uses AcqRel ordering for successful updates and Acquire
+    /// ordering for reads and failed CASes.
     ///
     /// # Type Parameters
     ///
-    /// * `F` - An update closure that may be called multiple times during CAS
-    ///   retries under contention.
+    /// * `F` - An `FnMut(T) -> T` transformation that may run more than once.
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that maps the current value to the next value.
+    /// * `f` - Computes a replacement for the value observed by this attempt.
     ///
     /// # Returns
     ///
-    /// The value committed by the successful update.
+    /// Returns the candidate committed by the successful update.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `f` panics. That attempt performs no update, but writes that
+    /// `f` or other threads already performed are not rolled back.
     ///
     /// # Examples
     ///
@@ -569,95 +591,6 @@ where
         F: FnMut(T) -> T,
     {
         AtomicOps::update_and_get(&self.primitive, f)
-    }
-
-    /// Conditionally updates the value with a function.
-    ///
-    /// The update uses a CAS loop until it succeeds or the closure rejects the
-    /// observed current value by returning `None`. The closure may be called
-    /// more than once under contention.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - A conditional update closure that may be called multiple times
-    ///   during CAS retries under contention.
-    ///
-    /// # Parameters
-    ///
-    /// * `f` - A function that maps the current value to `Some(next)` to update
-    ///   the atomic, or `None` to leave it unchanged.
-    ///
-    /// # Returns
-    ///
-    /// `Some(old_value)` with the value before the successful update, or `None`
-    /// when `f` rejects the observed current value.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::new(3);
-    /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then_some(x + 1)), Some(3));
-    /// assert_eq!(atomic.load(), 4);
-    /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then_some(x + 1)), None);
-    /// assert_eq!(atomic.load(), 4);
-    /// ```
-    #[must_use]
-    #[inline]
-    pub fn try_update<F>(&self, f: F) -> Option<T>
-    where
-        F: FnMut(T) -> Option<T>,
-    {
-        AtomicOps::try_update(&self.primitive, f)
-    }
-
-    /// Conditionally updates the value with a function and returns the new
-    /// value.
-    ///
-    /// The update uses a CAS loop until it succeeds or the closure rejects the
-    /// observed current value by returning `None`. The closure may be called
-    /// more than once under contention.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - A conditional update closure that may be called multiple times
-    ///   during CAS retries under contention.
-    ///
-    /// # Parameters
-    ///
-    /// * `f` - A function that maps the current value to `Some(next)` to update
-    ///   the atomic, or `None` to leave it unchanged.
-    ///
-    /// # Returns
-    ///
-    /// `Some(new_value)` with the value committed by the successful update, or
-    /// `None` when `f` rejects the observed current value.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::new(3);
-    /// assert_eq!(
-    ///     atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1)),
-    ///     Some(4),
-    /// );
-    /// assert_eq!(atomic.load(), 4);
-    /// assert_eq!(
-    ///     atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1)),
-    ///     None,
-    /// );
-    /// assert_eq!(atomic.load(), 4);
-    /// ```
-    #[must_use]
-    #[inline]
-    pub fn try_update_and_get<F>(&self, f: F) -> Option<T>
-    where
-        F: FnMut(T) -> Option<T>,
-    {
-        AtomicOps::try_update_and_get(&self.primitive, f)
     }
 }
 
