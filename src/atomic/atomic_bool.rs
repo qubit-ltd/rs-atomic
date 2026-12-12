@@ -43,6 +43,11 @@ use crate::atomic::atomic_ops::AtomicOps;
 /// These orderings provide a balance between performance and correctness
 /// for typical concurrent programming patterns.
 ///
+/// A successful `set_if_false(true)` elects a claimant; it does not mean that
+/// the claimant has finished initializing data. Publish completed data with a
+/// later `store(true)` on a separate ready flag, and have readers observe that
+/// flag with `load()` before accessing the published data.
+///
 /// # Features
 ///
 /// - Automatic memory ordering selection

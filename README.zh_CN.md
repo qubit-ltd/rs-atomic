@@ -27,9 +27,10 @@ Qubit Atomic 是一个全面的原子操作库，提供易于使用的原子类�
 
 ### 🔢 **泛型原子基础类型**
 - **整数特例**：`Atomic<i8>`、`Atomic<u8>`、`Atomic<i16>`、`Atomic<u16>`、`Atomic<i32>`、`Atomic<u32>`、`Atomic<i64>`、`Atomic<u64>`、`Atomic<i128>`、`Atomic<u128>`、`Atomic<isize>`、`Atomic<usize>`
-- **128 位可移植性**：`Atomic<i128>` 和 `Atomic<u128>` 使用
-  `portable-atomic`；是否原生 lock-free 取决于目标平台，在缺少合适原子指令的目标上，
-  fallback 可能使用锁
+- **平台边界**：源码无条件要求 8、16、32、64 位整数原子及指针宽度原子，因为这些后端
+  均会编译。原生支持取决于目标平台。`Atomic<i128>` 和 `Atomic<u128>` 使用
+  `portable-atomic`，缺少原生 128 位支持时其 fallback 可能使用锁。API 不承诺 lock-free；
+  本地检查仅覆盖本机。
 - **布尔特例**：`Atomic<bool>`，支持设置、清除、取反、逻辑与/或/异或和条件 CAS
 - **浮点特例**：`Atomic<f32>` 和 `Atomic<f64>`，通过 CAS 循环实现算术操作
 - **丰富的操作**：自增、自减、加法、减法、乘法、除法、位运算、最大值/最小值
@@ -269,9 +270,15 @@ fn main() {
     assert_eq!(atomic.load(), 25);
 
     // 条件更新并返回提交后的新值
-    let accepted_new = atomic.try_update_and_get(|x| (x < 100).then_some(x + 5));
+    let accepted_new = atomic.try_update_and_get(|x| (x < 100).then(|| x.checked_add(5)).flatten());
     assert_eq!(accepted_new, Some(30));
     assert_eq!(atomic.load(), 30);
+    let rejected = atomic.try_update_and_get(|x| (x < 30).then(|| x.checked_add(5)).flatten());
+    assert_eq!(rejected, None);
+    assert_eq!(atomic.load(), 30);
+    let maximum = Atomic::<i32>::new(i32::MAX);
+    assert_eq!(maximum.try_update_and_get(|x| (x < i32::MAX).then(|| x.checked_add(1)).flatten()), None);
+    assert_eq!(maximum.load(), i32::MAX);
 
     // 累积操作（返回旧值）
     let old_result = atomic.fetch_accumulate(5, |a, b| a + b);
@@ -342,7 +349,7 @@ fn main() {
 
     // 条件更新；返回提交后的新引用，拒绝时返回 None
     let accepted = atomic_config.try_update_and_get(|current| {
-        (current.timeout < 10_000).then_some(Arc::new(Config {
+        (current.timeout < 10_000).then(|| Arc::new(Config {
             timeout: current.timeout + 1000,
             max_retries: current.max_retries,
         }))
@@ -449,12 +456,12 @@ fn main() {
 | `load()` | 加载当前值 | 基础值 atomic：Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
 | `store(value)` | 存储新值 | 基础值 atomic：Release；`AtomicRef<T>`：ArcSwap 默认策略 |
 | `swap(value)` | 交换值，返回旧值 | 基础值 atomic：AcqRel；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `compare_set(current, new)` | CAS 操作，显式返回成功或失败 | 基础值 atomic：AcqRel/Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `compare_and_exchange(current, new)` | CAS 操作，返回观察值 | 基础值 atomic：AcqRel/Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `fetch_update(f)` | 函数式更新，返回旧值 | 基础值 atomic：AcqRel/Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `update_and_get(f)` | 函数式更新，返回新值 | 基础值 atomic：AcqRel/Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `try_update(f)` | 条件函数式更新，返回 `Option<旧值>` | 基础值 atomic：AcqRel/Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
-| `try_update_and_get(f)` | 条件函数式更新，返回 `Option<新值>` | 基础值 atomic：AcqRel/Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `compare_set(current, new)` | CAS 操作，显式返回成功或失败 | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `compare_and_exchange(current, new)` | CAS 操作，返回观察值 | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `fetch_update(f)` | 函数式更新，返回旧值 | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `update_and_get(f)` | 函数式更新，返回新值 | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `try_update(f)` | 条件函数式更新，返回 `Option<旧值>` | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
+| `try_update_and_get(f)` | 条件函数式更新，返回 `Option<新值>` | 整数基础值：AcqRel/Acquire；浮点基础值：成功 AcqRel、失败 Acquire；`AtomicRef<T>`：ArcSwap 默认策略 |
 | `inner()` | 访问底层后端类型 | - |
 
 ### 基础值 weak CAS 操作
@@ -479,8 +486,8 @@ fn main() {
 | `fetch_dec_with_ordering(ordering)` | 后减，返回旧值 | 调用方指定 |
 | `fetch_add_with_ordering(delta, ordering)` | 后加，返回旧值 | 调用方指定 |
 | `fetch_sub_with_ordering(delta, ordering)` | 后减，返回旧值 | 调用方指定 |
-| `fetch_mul(factor)` | 后乘，返回旧值 | AcqRel（CAS 循环） |
-| `fetch_div(divisor)` | 后除，返回旧值 | AcqRel（CAS 循环） |
+| `fetch_mul(factor)` | 后乘，返回旧值 | 成功 AcqRel、失败 Acquire（CAS 循环） |
+| `fetch_div(divisor)` | 后除，返回旧值 | 成功 AcqRel、失败 Acquire（CAS 循环） |
 | `fetch_and(value)` | 按位与，返回旧值 | AcqRel |
 | `fetch_or(value)` | 按位或，返回旧值 | AcqRel |
 | `fetch_xor(value)` | 按位异或，返回旧值 | AcqRel |
@@ -550,28 +557,24 @@ fn main() {
 
 | 方法 | 描述 | 内存序 |
 |-----|------|--------|
-| `fetch_add(delta)` | 原子加法，返回旧值 | AcqRel（CAS 循环） |
-| `fetch_sub(delta)` | 原子减法，返回旧值 | AcqRel（CAS 循环） |
-| `fetch_mul(factor)` | 原子乘法，返回旧值 | AcqRel（CAS 循环） |
-| `fetch_div(divisor)` | 原子除法，返回旧值 | AcqRel（CAS 循环） |
+| `fetch_add(delta)` | 原子加法，返回旧值 | 成功 AcqRel、失败 Acquire（CAS 循环） |
+| `fetch_sub(delta)` | 原子减法，返回旧值 | 成功 AcqRel、失败 Acquire（CAS 循环） |
+| `fetch_mul(factor)` | 原子乘法，返回旧值 | 成功 AcqRel、失败 Acquire（CAS 循环） |
+| `fetch_div(divisor)` | 原子除法，返回旧值 | 成功 AcqRel、失败 Acquire（CAS 循环） |
 | `fetch_update(f)` | 函数式更新，返回旧值 | AcqRel/Acquire |
 | `update_and_get(f)` | 函数式更新，返回新值 | AcqRel/Acquire |
 | `try_update(f)` | 条件函数式更新，返回 `Option<旧值>` | AcqRel/Acquire |
 | `try_update_and_get(f)` | 条件函数式更新，返回 `Option<新值>` | AcqRel/Acquire |
 
-浮点 CAS 操作（`compare_set`、`compare_and_exchange` 及其 weak 版本）比较的是
-原始 `to_bits()` 位模式，而不是 `PartialEq`。例如 `0.0` 和 `-0.0` 虽然相等，
-但 CAS 不会匹配；NaN 的 payload 位也必须完全一致。需要明确成功结果时，
-优先使用 `compare_set`，或自行比较 `to_bits()`。
+浮点强 CAS（`compare_set`、`compare_and_exchange`）只有在预期的原始 `to_bits()` 位模式匹配时才报告成功；`0.0` 与 `-0.0` 位模式不同，NaN payload 也必须完全一致。弱 CAS 还可能虚假失败：即使返回的观察位与预期相同，也要把 `Ok` 视为成功、`Err` 视为失败。需要明确成功状态时优先使用返回 `Result` 的 `compare_set`。
 
 ## 内存序策略
 
 下表中的内存序只描述基础值 `Atomic<T>`、`AtomicCount` 与 `AtomicSignedCount` 操作。
-`AtomicRef<T>` 的同步由 `arc-swap` 默认策略提供，不能从这些表格推断它的精确内存序。锁定的
-`arc-swap 1.9.3` 源码说明，默认策略下每个可并发调用的操作至少包含一个
-`SeqCst` 原子读-改-写操作（[上游文档](https://docs.rs/arc-swap/1.9.3/arc_swap/docs/index.html)）。
-这是该版本的实现细节，不构成未来版本精确指令的保证。引用读取返回一致的快照，
+`AtomicRef<T>` 的同步由 `arc-swap` 默认策略提供，不能从这些表格推断它的精确内存序。具体内存序和指令委托给后端，不属于本 crate API 保证。引用读取返回一致的快照，
 但不保证是全局最新值。
+
+`AtomicRef<T>` 按 `Arc` 指针身份比较，而不是比较 `T` 内的值。compare-set 失败时，候选 `Arc` 会被消耗并在方法返回时释放；成功替换后，被替换的值会在最后一个所有者释放时析构。`store` 和 CAS 先发布新指针，再可能运行旧值的析构函数，因此析构 panic 发生时原子变更仍已提交。更新回调先计算候选再尝试 CAS，回调 panic 表示本次操作尚未提交；发生竞争时回调可能再次运行。返回的 `Arc` 和 guard 会在各自所有权或 guard 生命周期内保持快照有效。
 
 `AtomicRef<T>` 按 `Arc` 指针身份比较。例如，调用方保留对 A 的快照，而存储引用经历
 A → B → A 并重新安装同一个 `Arc` A；此时使用旧 A 快照的 CAS 仍可能成功，因为指针匹配，
@@ -586,7 +589,8 @@ A → B → A 并重新安装同一个 `Arc` A；此时使用旧 A 快照的 CAS
 | **读-改-写操作** (`swap()`、CAS) | `AcqRel` | 从观察到的 release 获取数据，并通过成功修改发布先前写入 |
 | **`Atomic<T>` 计数加减操作** (`fetch_inc()`、`fetch_dec()`、`fetch_add()`、`fetch_sub()`) | `Relaxed` | 纯指标场景，无需同步其他数据 |
 | **显式内存序整数计数加减** (`fetch_*_with_ordering`) | 调用方指定 | 计数值作为状态信号时需要显式同步语义 |
-| **基于 CAS 的算术和更新操作** (`fetch_mul()`、`fetch_div()`、`fetch_update()`、`update_and_get()`、`try_update()`、`try_update_and_get()`、`fetch_accumulate()`、`accumulate_and_get()`) | `AcqRel` / `Acquire` | CAS 循环标准语义 |
+| **整数 CAS 算术和更新** (`fetch_mul()`、`fetch_div()` 及更新、累积方法) | 成功 `AcqRel` / 失败 `Acquire` | CAS 重试语义 |
+| **浮点算术和更新** | 成功 `AcqRel` / 失败 `Acquire` | CAS 重试语义 |
 | **`AtomicCount` / `AtomicSignedCount`** (`inc()`、`dec()`) | CAS 循环 | 值作为并发状态信号 |
 | **位运算操作** (`fetch_and()`、`fetch_or()`) | `AcqRel` | 通常用于标志位同步 |
 | **最大/最小值操作** (`fetch_max()`、`fetch_min()`) | `AcqRel` | 常与阈值判断配合使用 |

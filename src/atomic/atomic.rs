@@ -41,6 +41,10 @@ mod trait_impls;
 /// - `usize`, `isize`
 /// - `f32`, `f64`
 ///
+/// This source requires 8-, 16-, 32-, and 64-bit integer atomics and pointer-
+/// width atomics because these backends are compiled unconditionally. Native
+/// support depends on the target, and the local build checks only its host.
+///
 /// The `i128` and `u128` specializations use `portable-atomic` internally
 /// because the corresponding standard-library atomic types are not yet stable.
 /// Native lock-free support is target-dependent, and the backend fallback may
@@ -78,7 +82,9 @@ mod trait_impls;
 /// Floating-point compare-and-set/exchange operations compare raw
 /// [`to_bits`](f32::to_bits) representations, not [`PartialEq`]. This means
 /// distinct bit patterns that compare equal, such as `0.0` and `-0.0`, do not
-/// match for CAS, and NaN payloads must match exactly. Prefer
+/// match for strong CAS, and NaN payloads must match exactly. Weak CAS may
+/// fail spuriously even when the bits match; use its `Result` to determine
+/// success. Prefer
 /// [`compare_set`](Self::compare_set) or
 /// [`compare_set_weak`](Self::compare_set_weak) when the caller needs an
 /// explicit success indicator for `f32` or `f64`.
@@ -444,7 +450,7 @@ where
     /// ```rust
     /// use qubit_atomic::Atomic;
     ///
-    /// let atomic = Atomic::new(3);
+    /// let atomic = Atomic::<i32>::new(3);
     /// assert_eq!(atomic.fetch_update(|x| x * 2), 3);
     /// assert_eq!(atomic.load(), 6);
     /// ```
@@ -479,7 +485,7 @@ where
     /// ```rust
     /// use qubit_atomic::Atomic;
     ///
-    /// let atomic = Atomic::new(3);
+    /// let atomic = Atomic::<i32>::new(3);
     /// assert_eq!(atomic.update_and_get(|x| x * 2), 6);
     /// assert_eq!(atomic.load(), 6);
     /// ```
@@ -517,10 +523,10 @@ where
     /// ```rust
     /// use qubit_atomic::Atomic;
     ///
-    /// let atomic = Atomic::new(3);
-    /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then_some(x + 1)), Some(3));
+    /// let atomic = Atomic::<i32>::new(3);
+    /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()), Some(3));
     /// assert_eq!(atomic.load(), 4);
-    /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then_some(x + 1)), None);
+    /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()), None);
     /// assert_eq!(atomic.load(), 4);
     /// ```
     #[must_use]
@@ -559,14 +565,14 @@ where
     /// ```rust
     /// use qubit_atomic::Atomic;
     ///
-    /// let atomic = Atomic::new(3);
+    /// let atomic = Atomic::<i32>::new(3);
     /// assert_eq!(
-    ///     atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1)),
+    ///     atomic.try_update_and_get(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()),
     ///     Some(4),
     /// );
     /// assert_eq!(atomic.load(), 4);
     /// assert_eq!(
-    ///     atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1)),
+    ///     atomic.try_update_and_get(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()),
     ///     None,
     /// );
     /// assert_eq!(atomic.load(), 4);

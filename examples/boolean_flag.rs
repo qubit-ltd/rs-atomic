@@ -29,19 +29,19 @@ fn main() {
     flag.fetch_not();
     println!("   After negate: {}", flag.load());
 
-    // Example 2: One-time initialization
-    println!("\n2. One-time Initialization:");
-    let initialized = Arc::new(Atomic::<bool>::new(false));
+    // Example 2: Elect one claimant. This flag does not mean work is complete.
+    println!("\n2. One-time Claim:");
+    let claimed = Arc::new(Atomic::<bool>::new(false));
     let mut handles = vec![];
 
     for i in 0..5 {
-        let initialized = initialized.clone();
+        let claimed = claimed.clone();
         let handle = thread::spawn(move || {
-            if initialized.set_if_false(true).is_ok() {
-                println!("   Thread {} performed initialization", i);
+            if claimed.set_if_false(true).is_ok() {
+                println!("   Thread {} claimed the work", i);
                 thread::sleep(Duration::from_millis(100));
             } else {
-                println!("   Thread {} skipped (already initialized)", i);
+                println!("   Thread {} did not claim the work", i);
             }
         });
         handles.push(handle);
@@ -51,7 +51,7 @@ fn main() {
         handle.join().unwrap();
     }
 
-    println!("   Final state: initialized = {}", initialized.load());
+    println!("   Final state: claimed = {}", claimed.load());
 
     // Example 3: Producer-Consumer signaling
     println!("\n3. Producer-Consumer Signaling:");
@@ -66,6 +66,7 @@ fn main() {
         println!("   Producer: preparing data...");
         thread::sleep(Duration::from_millis(100));
         data_clone.store(true);
+        // Publish only after all data writes are complete.
         ready_clone.store(true);
         println!("   Producer: data ready!");
     });
@@ -76,6 +77,7 @@ fn main() {
         while !ready.load() {
             thread::yield_now();
         }
+        // Acquire observes the Release publication before reading data.
         println!("   Consumer: received data = {}", data.load());
     });
 

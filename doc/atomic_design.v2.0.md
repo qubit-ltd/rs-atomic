@@ -3,6 +3,10 @@
 This document records the design decisions behind `qubit-atomic`. It is not an
 API reference. Keep concrete method lists, examples, and signatures in rustdoc
 and `README.md`; this document should stay focused on semantics and boundaries.
+The backend-specific `arc-swap` ordering note below records the 1.9.3 version
+examined when this design note was written; it is historical implementation
+context, not a current public guarantee. The API contract delegates reference
+synchronization to the backend default strategy.
 
 ## Goals
 
@@ -74,7 +78,7 @@ The default memory ordering policy is deliberately simple:
 
 This table describes primitive atomics and checked counters. `AtomicRef<T>`
 delegates synchronization to the `arc-swap` default strategy, which may use
-stronger ordering. The locked `arc-swap` 1.9.3 documentation states that each
+stronger ordering. The `arc-swap` 1.9.3 documentation examined when this note was written stated that each
 concurrently callable default-strategy operation contains at least one
 `SeqCst` atomic read-modify-write operation ([versioned upstream documentation](https://docs.rs/arc-swap/1.9.3/arc_swap/docs/index.html)).
 This is version-specific implementation information, not a promise of exact
@@ -121,10 +125,11 @@ optimize to their backend operations. CAS-loop arithmetic, checked counter
 updates, and reference operations retain their inherent retries, reference
 counting, reclamation, or allocation costs.
 
-The `i128` and `u128` specializations use `portable-atomic`. Native lock-free
-support is target-dependent; its fallback may use locks when the target lacks
-suitable atomic instructions. Code must not infer a universal lock-free
-guarantee from the crate API.
+The source requires 8-, 16-, 32-, and 64-bit integer atomics plus pointer-width
+atomics because their backends compile unconditionally; confirm these on each
+target. The `i128` and `u128` specializations use `portable-atomic`, whose
+fallback may use locks without native 128-bit instructions. Code must not infer
+a universal lock-free guarantee from the crate API.
 
 Benchmarks should use Criterion and compare representative wrapper operations
 against semantics-equivalent `std` or `arc-swap` baselines. Measurements are

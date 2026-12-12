@@ -24,7 +24,10 @@ use crate::atomic::atomic_ops::AtomicOps;
 ///
 /// # Memory Ordering Strategy
 ///
-/// This type uses the same memory ordering strategy as atomic integers:
+/// Loads and stores use `Acquire` and `Release`, respectively. Swaps and CAS
+/// use `AcqRel` on success and `Acquire` on failure. CAS-based floating-point
+/// arithmetic and updates use the same success/failure pair. Integer counter
+/// add/sub/inc/dec operations instead default to `Relaxed`.
 ///
 /// - **Read operations** (`load`): Use `Acquire` ordering to ensure visibility
 ///   of prior writes from other threads.
@@ -32,12 +35,10 @@ use crate::atomic::atomic_ops::AtomicOps;
 /// - **Write operations** (`store`): Use `Release` ordering to ensure
 ///   visibility of prior writes to other threads.
 ///
-/// - **Read-Modify-Write operations** (`swap`, `compare_set`): Use `AcqRel`
-///   ordering for full synchronization.
-///
-/// - **CAS-based arithmetic** (`fetch_add`, `fetch_sub`, etc.): Use `AcqRel` on
-///   success and `Acquire` on failure within the CAS loop. The loop ensures
-///   eventual consistency.
+/// - **Read-Modify-Write operations** use `AcqRel` on success and `Acquire` on
+///   failure.
+/// - **CAS-based arithmetic** uses `AcqRel` on success and `Acquire` on each
+///   failed attempt.
 ///
 /// # Implementation Details
 ///
@@ -210,8 +211,10 @@ impl AtomicF32 {
     /// `Ok(())`. Otherwise, returns `Err(actual)` where `actual` is the
     /// current value.
     ///
-    /// Comparison uses the exact raw bit pattern produced by
-    /// [`f32::to_bits`], not [`PartialEq`].
+    /// A strong CAS compares the exact raw bits from `to_bits()`, not
+    /// `PartialEq`: positive and negative zero differ, and NaN payloads must
+    /// match. Weak CAS may fail spuriously even when the bits match; determine
+    /// success from its `Result`.
     ///
     /// # Memory Ordering
     ///

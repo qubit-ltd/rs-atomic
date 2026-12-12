@@ -29,9 +29,11 @@ Qubit Atomic is a comprehensive atomic operations library that provides easy-to-
 
 ### 🔢 **Generic Atomic Primitive Types**
 - **Integer Specializations**: `Atomic<i8>`, `Atomic<u8>`, `Atomic<i16>`, `Atomic<u16>`, `Atomic<i32>`, `Atomic<u32>`, `Atomic<i64>`, `Atomic<u64>`, `Atomic<i128>`, `Atomic<u128>`, `Atomic<isize>`, `Atomic<usize>`
-- **128-bit Portability**: `Atomic<i128>` and `Atomic<u128>` use
-  `portable-atomic`; native lock-free support is target-dependent, and its
-  fallback may use locks on targets without suitable atomic instructions
+- **Platform boundary**: This source requires 8-, 16-, 32-, and 64-bit integer
+  atomics plus pointer-width atomics because their backends compile unconditionally.
+  Native support depends on the target. `Atomic<i128>` and `Atomic<u128>` use
+  `portable-atomic`, whose fallback may use locks without native 128-bit support.
+  The API does not promise lock-free behavior; local checks cover only the host.
 - **Boolean Specialization**: `Atomic<bool>` with set, clear, negate, logical AND/OR/XOR, and conditional CAS helpers
 - **Floating-Point Specializations**: `Atomic<f32>` and `Atomic<f64>` with arithmetic operations implemented through CAS loops
 - **Rich Operations**: increment, decrement, add, subtract, multiply, divide, bitwise operations, max/min
@@ -272,9 +274,15 @@ fn main() {
     assert_eq!(atomic.load(), 25);
 
     // Conditional update and return the committed new value
-    let accepted_new = atomic.try_update_and_get(|x| (x < 100).then_some(x + 5));
+    let accepted_new = atomic.try_update_and_get(|x| (x < 100).then(|| x.checked_add(5)).flatten());
     assert_eq!(accepted_new, Some(30));
     assert_eq!(atomic.load(), 30);
+    let rejected = atomic.try_update_and_get(|x| (x < 30).then(|| x.checked_add(5)).flatten());
+    assert_eq!(rejected, None);
+    assert_eq!(atomic.load(), 30);
+    let maximum = Atomic::<i32>::new(i32::MAX);
+    assert_eq!(maximum.try_update_and_get(|x| (x < i32::MAX).then(|| x.checked_add(1)).flatten()), None);
+    assert_eq!(maximum.load(), i32::MAX);
 
     // Accumulate operation (returns old value)
     let old_result = atomic.fetch_accumulate(5, |a, b| a + b);
@@ -345,7 +353,7 @@ fn main() {
 
     // Conditional update; returns the committed new reference or None if rejected
     let accepted = atomic_config.try_update_and_get(|current| {
-        (current.timeout < 10_000).then_some(Arc::new(Config {
+        (current.timeout < 10_000).then(|| Arc::new(Config {
             timeout: current.timeout + 1000,
             max_retries: current.max_retries,
         }))
@@ -452,12 +460,12 @@ fn main() {
 | `load()` | Load current value | Primitive atomics: Acquire; `AtomicRef<T>`: ArcSwap default strategy |
 | `store(value)` | Store new value | Primitive atomics: Release; `AtomicRef<T>`: ArcSwap default strategy |
 | `swap(value)` | Swap value, return old | Primitive atomics: AcqRel; `AtomicRef<T>`: ArcSwap default strategy |
-| `compare_set(current, new)` | CAS operation, return explicit success/failure | Primitive atomics: AcqRel/Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `compare_and_exchange(current, new)` | CAS operation, return observed value | Primitive atomics: AcqRel/Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `fetch_update(f)` | Functional update, return old | Primitive atomics: AcqRel/Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `update_and_get(f)` | Functional update, return new | Primitive atomics: AcqRel/Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `try_update(f)` | Conditional functional update, return `Option<old>` | Primitive atomics: AcqRel/Acquire; `AtomicRef<T>`: ArcSwap default strategy |
-| `try_update_and_get(f)` | Conditional functional update, return `Option<new>` | Primitive atomics: AcqRel/Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `compare_set(current, new)` | CAS operation, return explicit success/failure | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `compare_and_exchange(current, new)` | CAS operation, return observed value | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `fetch_update(f)` | Functional update, return old | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `update_and_get(f)` | Functional update, return new | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `try_update(f)` | Conditional functional update, return `Option<old>` | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
+| `try_update_and_get(f)` | Conditional functional update, return `Option<new>` | integer primitives: AcqRel/Acquire; float primitives: success AcqRel, failure Acquire; `AtomicRef<T>`: ArcSwap default strategy |
 | `inner()` | Access underlying backend type | - |
 
 ### Primitive Weak CAS Operations
@@ -482,8 +490,8 @@ not available on `AtomicRef<T>`, which exposes strong pointer CAS only.
 | `fetch_dec_with_ordering(ordering)` | Post-decrement, return old | Caller-provided |
 | `fetch_add_with_ordering(delta, ordering)` | Post-add, return old | Caller-provided |
 | `fetch_sub_with_ordering(delta, ordering)` | Post-subtract, return old | Caller-provided |
-| `fetch_mul(factor)` | Post-multiply, return old | AcqRel (CAS loop) |
-| `fetch_div(divisor)` | Post-divide, return old | AcqRel (CAS loop) |
+| `fetch_mul(factor)` | Post-multiply, return old | Success AcqRel, failure Acquire (CAS loop) |
+| `fetch_div(divisor)` | Post-divide, return old | Success AcqRel, failure Acquire (CAS loop) |
 | `fetch_and(value)` | Bitwise AND, return old | AcqRel |
 | `fetch_or(value)` | Bitwise OR, return old | AcqRel |
 | `fetch_xor(value)` | Bitwise XOR, return old | AcqRel |
@@ -558,35 +566,27 @@ directly on the wrapper.
 
 | Method | Description | Memory Ordering |
 |--------|-------------|-----------------|
-| `fetch_add(delta)` | Atomic add, return old | AcqRel (CAS loop) |
-| `fetch_sub(delta)` | Atomic subtract, return old | AcqRel (CAS loop) |
-| `fetch_mul(factor)` | Atomic multiply, return old | AcqRel (CAS loop) |
-| `fetch_div(divisor)` | Atomic divide, return old | AcqRel (CAS loop) |
+| `fetch_add(delta)` | Atomic add, return old | Success AcqRel, failure Acquire (CAS loop) |
+| `fetch_sub(delta)` | Atomic subtract, return old | Success AcqRel, failure Acquire (CAS loop) |
+| `fetch_mul(factor)` | Atomic multiply, return old | Success AcqRel, failure Acquire (CAS loop) |
+| `fetch_div(divisor)` | Atomic divide, return old | Success AcqRel, failure Acquire (CAS loop) |
 | `fetch_update(f)` | Functional update, return old | AcqRel/Acquire |
 | `update_and_get(f)` | Functional update, return new | AcqRel/Acquire |
 | `try_update(f)` | Conditional functional update, return `Option<old>` | AcqRel/Acquire |
 | `try_update_and_get(f)` | Conditional functional update, return `Option<new>` | AcqRel/Acquire |
 
-Floating-point CAS operations (`compare_set`, `compare_and_exchange`, and weak
-variants) compare raw `to_bits()` representations, not `PartialEq`. Values such
-as `0.0` and `-0.0` compare equal but do not CAS-match, and NaN payload bits
-must match exactly. Use `compare_set` when you need an explicit success result,
-or compare `to_bits()` values yourself.
+Strong floating-point CAS (`compare_set`, `compare_and_exchange`) reports success only when the expected raw `to_bits()` pattern matches; `0.0` and `-0.0` differ, and NaN payloads must match exactly. Weak CAS may also fail spuriously: treat `Ok` as success and `Err` as failure even when its observed bits equal the expected bits. Prefer the `Result`-returning `compare_set` APIs when success must be explicit.
 
 ## Memory Ordering Strategy
 
 The ordering values in the tables below describe primitive `Atomic<T>` and
 `AtomicCount` / `AtomicSignedCount` operations only. `AtomicRef<T>` delegates
 synchronization to the default `arc-swap` strategy; do not infer its exact
-ordering from these tables. In the
-locked `arc-swap` 1.9.3 source, each concurrently callable default-strategy
-operation contains at least one `SeqCst` atomic read-modify-write operation
-([upstream documentation](https://docs.rs/arc-swap/1.9.3/arc_swap/docs/index.html)).
-This version-specific implementation detail is not a promise about exact
-instructions in future versions. Reference loads provide a coherent snapshot,
-not a guarantee of the globally newest value.
+ordering from these tables. Its exact ordering and instructions are delegated to the backend and are not
+part of this crate API. Reference loads provide a coherent snapshot, not a
+guarantee of the globally newest value.
 
-`AtomicRef<T>` compares `Arc` pointer identity. For example, a caller can keep
+`AtomicRef<T>` compares `Arc` pointer identity, not the value inside `T`. A failed compare-set consumes and drops the candidate `Arc` as the method returns; a successful replacement may drop the displaced value when its final owner is released. `store` and CAS publish the new pointer before any displaced `T` destructor runs, so a destructor panic can unwind after the atomic change has committed. Update callbacks compute a candidate before attempting CAS, so a callback panic leaves this operation uncommitted; callbacks can run again after contention. Returned `Arc`s and guards keep their snapshots alive for their respective ownership/guard lifetimes. For example, a caller can keep
 an `Arc` A snapshot while the stored reference changes A → B → A by
 reinstalling that same `Arc`. A CAS using the old A snapshot can then succeed:
 the pointer matches, even though an intervening update occurred. The retained
@@ -603,7 +603,8 @@ this semantic boundary.
 | **Read-Modify-Write** (`swap()`, CAS) | `AcqRel` | Acquire from an observed release and publish prior writes through the successful modification |
 | **`Atomic<T>` counter arithmetic** (`fetch_inc()`, `fetch_dec()`, `fetch_add()`, `fetch_sub()`) | `Relaxed` | Pure metrics; no need to sync other data |
 | **Ordered integer counter arithmetic** (`fetch_*_with_ordering`) | Caller-provided | State-signal counters that need explicit synchronization |
-| **CAS-based arithmetic and updates** (`fetch_mul()`, `fetch_div()`, `fetch_update()`, `update_and_get()`, `try_update()`, `try_update_and_get()`, `fetch_accumulate()`, `accumulate_and_get()`) | `AcqRel` / `Acquire` | CAS loop standard semantics |
+| **Integer CAS-based arithmetic and updates** (`fetch_mul()`, `fetch_div()`, update and accumulate methods) | Success `AcqRel` / failure `Acquire` | CAS retry semantics |
+| **Floating-point arithmetic and updates** | Success `AcqRel` / failure `Acquire` | CAS retry semantics |
 | **`AtomicCount` / `AtomicSignedCount`** (`inc()`, `dec()`) | CAS loop | Values used as concurrent state signals |
 | **Bitwise Operations** (`fetch_and()`, `fetch_or()`) | `AcqRel` | Usually used for flag synchronization |
 | **Max/Min Operations** (`fetch_max()`, `fetch_min()`) | `AcqRel` | Often used with threshold checks |
