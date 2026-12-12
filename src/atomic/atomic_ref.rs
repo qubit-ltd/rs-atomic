@@ -433,11 +433,13 @@ impl<T> AtomicRef<T> {
     ///
     /// The old reference before the update.
     ///
+    /// The returned `Arc` keeps the displaced value alive until its last owner
+    /// releases it.
+    ///
     /// The closure may be called more than once when concurrent updates cause
     /// CAS retries. A closure panic leaves its current attempt uncommitted, but
     /// does not roll back other writes or side effects performed by the
-    /// closure. A successful replacement may release the old stored reference
-    /// after commit; its destructor can panic after the update has committed.
+    /// closure.
     ///
     /// # Type Parameters
     ///
@@ -534,11 +536,13 @@ impl<T> AtomicRef<T> {
     /// `Some(old_reference)` when the update succeeds, or `None` when `f`
     /// rejects the observed current reference.
     ///
+    /// The returned `Arc` keeps the displaced value alive until its last owner
+    /// releases it.
+    ///
     /// The closure may be called more than once when concurrent updates cause
     /// CAS retries. A closure panic leaves its current attempt uncommitted, but
     /// does not roll back other writes or side effects performed by the
-    /// closure. A successful replacement may release the old stored reference
-    /// after commit; its destructor can panic after the update has committed.
+    /// closure.
     ///
     /// # Type Parameters
     ///
