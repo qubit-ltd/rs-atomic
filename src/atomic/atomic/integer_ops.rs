@@ -6,387 +6,239 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-//! Integer-only operations for [`super::Atomic<T>`].
+//! Checked, saturating, and bounded integer operations.
 
-use std::sync::atomic::Ordering;
-
-use super::super::atomic_integer_value::AtomicIntegerValue;
+use super::super::rmw::Rmw;
 use super::Atomic;
 
-impl<T> Atomic<T>
-where
-    T: AtomicIntegerValue,
-{
-    /// Increments the value by one and returns the previous value.
-    ///
-    /// # Returns
-    ///
-    /// The value before the increment.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::new(0);
-    /// assert_eq!(atomic.fetch_inc(), 0);
-    /// assert_eq!(atomic.load(), 1);
-    /// ```
-    #[inline]
-    pub fn fetch_inc(&self) -> T {
-        T::fetch_inc(&self.primitive)
-    }
+macro_rules! impl_checked_integer_ops {
+    ($($value_type:ty),+ $(,)?) => {
+        $(
+            impl Atomic<$value_type> {
+                /// Adds `delta` if the result is representable and returns the old value.
+                #[inline]
+                pub fn try_fetch_add(&self, delta: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| x.checked_add(delta))
+                }
 
-    /// Increments the value by one with an explicit memory ordering and returns
-    /// the previous value.
-    ///
-    /// Arithmetic wraps on overflow, matching Rust atomic integer operations.
-    ///
-    /// # Parameters
-    ///
-    /// * `ordering` - The memory ordering used by the atomic read-modify-write
-    ///   operation.
-    ///
-    /// # Returns
-    ///
-    /// The value before the increment.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    /// use std::sync::atomic::Ordering;
-    ///
-    /// let atomic = Atomic::new(0);
-    /// assert_eq!(atomic.fetch_inc_with_ordering(Ordering::AcqRel), 0);
-    /// assert_eq!(atomic.load(), 1);
-    /// ```
-    #[inline]
-    pub fn fetch_inc_with_ordering(&self, ordering: Ordering) -> T {
-        T::fetch_inc_with_ordering(&self.primitive, ordering)
-    }
+                /// Subtracts `delta` if the result is representable and returns the old value.
+                #[inline]
+                pub fn try_fetch_sub(&self, delta: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| x.checked_sub(delta))
+                }
 
-    /// Decrements the value by one and returns the previous value.
-    ///
-    /// # Returns
-    ///
-    /// The value before the decrement.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::new(1);
-    /// assert_eq!(atomic.fetch_dec(), 1);
-    /// assert_eq!(atomic.load(), 0);
-    /// ```
-    #[inline]
-    pub fn fetch_dec(&self) -> T {
-        T::fetch_dec(&self.primitive)
-    }
+                /// Increments if representable and returns the old value.
+                #[inline]
+                pub fn try_fetch_inc(&self) -> Result<$value_type, $value_type> {
+                    self.try_fetch_add(1)
+                }
 
-    /// Decrements the value by one with an explicit memory ordering and returns
-    /// the previous value.
-    ///
-    /// Arithmetic wraps on underflow, matching Rust atomic integer operations.
-    ///
-    /// # Parameters
-    ///
-    /// * `ordering` - The memory ordering used by the atomic read-modify-write
-    ///   operation.
-    ///
-    /// # Returns
-    ///
-    /// The value before the decrement.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    /// use std::sync::atomic::Ordering;
-    ///
-    /// let atomic = Atomic::new(1);
-    /// assert_eq!(atomic.fetch_dec_with_ordering(Ordering::AcqRel), 1);
-    /// assert_eq!(atomic.load(), 0);
-    /// ```
-    #[inline]
-    pub fn fetch_dec_with_ordering(&self, ordering: Ordering) -> T {
-        T::fetch_dec_with_ordering(&self.primitive, ordering)
-    }
+                /// Decrements if representable and returns the old value.
+                #[inline]
+                pub fn try_fetch_dec(&self) -> Result<$value_type, $value_type> {
+                    self.try_fetch_sub(1)
+                }
 
-    /// Adds `delta` with an explicit memory ordering and returns the previous
-    /// value.
-    ///
-    /// Arithmetic wraps on overflow and underflow, matching Rust atomic integer
-    /// operations.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The value to add.
-    /// * `ordering` - The memory ordering used by the atomic read-modify-write
-    ///   operation.
-    ///
-    /// # Returns
-    ///
-    /// The value before the addition.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    /// use std::sync::atomic::Ordering;
-    ///
-    /// let atomic = Atomic::new(10);
-    /// assert_eq!(atomic.fetch_add_with_ordering(5, Ordering::AcqRel), 10);
-    /// assert_eq!(atomic.load(), 15);
-    /// ```
-    #[inline]
-    pub fn fetch_add_with_ordering(&self, delta: T, ordering: Ordering) -> T {
-        T::fetch_add_with_ordering(&self.primitive, delta, ordering)
-    }
+                /// Adds `delta` if representable and returns the committed value.
+                #[inline]
+                pub fn try_add_and_get(&self, delta: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_update_and_get(|x| x.checked_add(delta))
+                }
 
-    /// Subtracts `delta` with an explicit memory ordering and returns the
-    /// previous value.
-    ///
-    /// Arithmetic wraps on overflow and underflow, matching Rust atomic integer
-    /// operations.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The value to subtract.
-    /// * `ordering` - The memory ordering used by the atomic read-modify-write
-    ///   operation.
-    ///
-    /// # Returns
-    ///
-    /// The value before the subtraction.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    /// use std::sync::atomic::Ordering;
-    ///
-    /// let atomic = Atomic::new(10);
-    /// assert_eq!(atomic.fetch_sub_with_ordering(3, Ordering::AcqRel), 10);
-    /// assert_eq!(atomic.load(), 7);
-    /// ```
-    #[inline]
-    pub fn fetch_sub_with_ordering(&self, delta: T, ordering: Ordering) -> T {
-        T::fetch_sub_with_ordering(&self.primitive, delta, ordering)
-    }
+                /// Subtracts `delta` if representable and returns the committed value.
+                #[inline]
+                pub fn try_sub_and_get(&self, delta: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_update_and_get(|x| x.checked_sub(delta))
+                }
 
-    /// Applies bitwise AND and returns the previous value.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The mask to apply.
-    ///
-    /// # Returns
-    ///
-    /// The value before the operation.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::<u8>::new(0b1111);
-    /// assert_eq!(atomic.fetch_and(0b1010), 0b1111);
-    /// assert_eq!(atomic.load(), 0b1010);
-    /// ```
-    #[inline]
-    pub fn fetch_and(&self, value: T) -> T {
-        T::fetch_and(&self.primitive, value)
-    }
+                /// Increments if representable and returns the committed value.
+                #[inline]
+                pub fn try_inc_and_get(&self) -> Result<$value_type, $value_type> {
+                    self.try_add_and_get(1)
+                }
 
-    /// Applies bitwise OR and returns the previous value.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The mask to apply.
-    ///
-    /// # Returns
-    ///
-    /// The value before the operation.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::<u8>::new(0b1000);
-    /// assert_eq!(atomic.fetch_or(0b0011), 0b1000);
-    /// assert_eq!(atomic.load(), 0b1011);
-    /// ```
-    #[inline]
-    pub fn fetch_or(&self, value: T) -> T {
-        T::fetch_or(&self.primitive, value)
-    }
+                /// Decrements if representable and returns the committed value.
+                #[inline]
+                pub fn try_dec_and_get(&self) -> Result<$value_type, $value_type> {
+                    self.try_sub_and_get(1)
+                }
 
-    /// Applies bitwise XOR and returns the previous value.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The mask to apply.
-    ///
-    /// # Returns
-    ///
-    /// The value before the operation.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::<u8>::new(0b1111);
-    /// assert_eq!(atomic.fetch_xor(0b1010), 0b1111);
-    /// assert_eq!(atomic.load(), 0b0101);
-    /// ```
-    #[inline]
-    pub fn fetch_xor(&self, value: T) -> T {
-        T::fetch_xor(&self.primitive, value)
-    }
+                /// Adds with saturation and returns the old value.
+                #[inline]
+                pub fn fetch_saturating_add(&self, delta: $value_type) -> $value_type {
+                    self.try_fetch_update(|x| Some(x.saturating_add(delta)))
+                        .unwrap_or_else(|old| old)
+                }
 
-    /// Flips all bits and returns the previous value.
-    ///
-    /// # Returns
-    ///
-    /// The value before the operation.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::<i32>::new(0);
-    /// assert_eq!(atomic.fetch_not(), 0);
-    /// assert_eq!(atomic.load(), !0);
-    /// ```
-    #[inline]
-    pub fn fetch_not(&self) -> T {
-        T::fetch_not(&self.primitive)
-    }
+                /// Subtracts with saturation and returns the old value.
+                #[inline]
+                pub fn fetch_saturating_sub(&self, delta: $value_type) -> $value_type {
+                    self.try_fetch_update(|x| Some(x.saturating_sub(delta)))
+                        .unwrap_or_else(|old| old)
+                }
+            }
 
-    /// Updates the value by accumulating it with `value`.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - An accumulator closure that may be called multiple times during
-    ///   CAS retries under contention.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The right-hand input to the accumulator.
-    /// * `f` - A function that combines the current value and `value`.
-    ///
-    /// # Returns
-    ///
-    /// The value before the successful update.
-    ///
-    /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::new(10);
-    /// assert_eq!(atomic.fetch_accumulate(5, |a, b| a + b), 10);
-    /// assert_eq!(atomic.load(), 15);
-    /// ```
-    #[inline]
-    pub fn fetch_accumulate<F>(&self, value: T, f: F) -> T
-    where
-        F: FnMut(T, T) -> T,
-    {
-        T::fetch_accumulate(&self.primitive, value, f)
-    }
+            impl<'a> Rmw<'a, $value_type> {
+                /// Adds `delta` if representable and returns the old value.
+                #[inline]
+                pub fn try_fetch_add(self, delta: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| x.checked_add(delta))
+                }
 
-    /// Updates the value by accumulating it with `value` and returns the new
-    /// value.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - An accumulator closure that may be called multiple times during
-    ///   CAS retries under contention.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The right-hand input to the accumulator.
-    /// * `f` - A function that combines the current value and `value`.
-    ///
-    /// # Returns
-    ///
-    /// The value committed by the successful update.
-    ///
-    /// The closure may be called more than once when concurrent updates cause
-    /// CAS retries.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::new(10);
-    /// assert_eq!(atomic.accumulate_and_get(5, |a, b| a + b), 15);
-    /// assert_eq!(atomic.load(), 15);
-    /// ```
-    #[inline]
-    pub fn accumulate_and_get<F>(&self, value: T, f: F) -> T
-    where
-        F: FnMut(T, T) -> T,
-    {
-        T::accumulate_and_get(&self.primitive, value, f)
-    }
+                /// Subtracts `delta` if representable and returns the old value.
+                #[inline]
+                pub fn try_fetch_sub(self, delta: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| x.checked_sub(delta))
+                }
 
-    /// Replaces the value with the maximum of the current value and `value`.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The value to compare with the current value.
-    ///
-    /// # Returns
-    ///
-    /// The value before the operation.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::new(3);
-    /// assert_eq!(atomic.fetch_max(10), 3);
-    /// assert_eq!(atomic.load(), 10);
-    /// ```
-    #[inline]
-    pub fn fetch_max(&self, value: T) -> T {
-        T::fetch_max(&self.primitive, value)
-    }
+                /// Increments if representable and returns the old value.
+                #[inline]
+                pub fn try_fetch_inc(self) -> Result<$value_type, $value_type> {
+                    self.try_fetch_add(1)
+                }
 
-    /// Replaces the value with the minimum of the current value and `value`.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The value to compare with the current value.
-    ///
-    /// # Returns
-    ///
-    /// The value before the operation.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::new(10);
-    /// assert_eq!(atomic.fetch_min(3), 10);
-    /// assert_eq!(atomic.load(), 3);
-    /// ```
-    #[inline]
-    pub fn fetch_min(&self, value: T) -> T {
-        T::fetch_min(&self.primitive, value)
-    }
+                /// Decrements if representable and returns the old value.
+                #[inline]
+                pub fn try_fetch_dec(self) -> Result<$value_type, $value_type> {
+                    self.try_fetch_sub(1)
+                }
+
+                /// Adds `delta` if representable and returns the committed value.
+                #[inline]
+                pub fn try_add_and_get(self, delta: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_update_and_get(|x| x.checked_add(delta))
+                }
+
+                /// Subtracts `delta` if representable and returns the committed value.
+                #[inline]
+                pub fn try_sub_and_get(self, delta: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_update_and_get(|x| x.checked_sub(delta))
+                }
+
+                /// Increments if representable and returns the committed value.
+                #[inline]
+                pub fn try_inc_and_get(self) -> Result<$value_type, $value_type> {
+                    self.try_add_and_get(1)
+                }
+
+                /// Decrements if representable and returns the committed value.
+                #[inline]
+                pub fn try_dec_and_get(self) -> Result<$value_type, $value_type> {
+                    self.try_sub_and_get(1)
+                }
+
+                /// Adds with saturation and returns the old value.
+                #[inline]
+                pub fn fetch_saturating_add(self, delta: $value_type) -> $value_type {
+                    self.try_fetch_update(|x| Some(x.saturating_add(delta)))
+                        .unwrap_or_else(|old| old)
+                }
+
+                /// Subtracts with saturation and returns the old value.
+                #[inline]
+                pub fn fetch_saturating_sub(self, delta: $value_type) -> $value_type {
+                    self.try_fetch_update(|x| Some(x.saturating_sub(delta)))
+                        .unwrap_or_else(|old| old)
+                }
+            }
+        )+
+    };
 }
+
+impl_checked_integer_ops!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
+
+macro_rules! impl_bounded_unsigned_ops {
+    ($($value_type:ty),+ $(,)?) => {
+        $(
+            impl Atomic<$value_type> {
+                /// Increments when the result does not exceed `limit`.
+                #[inline]
+                pub fn try_fetch_inc_up_to(&self, limit: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_add_up_to(1, limit)
+                }
+
+                /// Decrements when the result does not fall below `floor`.
+                #[inline]
+                pub fn try_fetch_dec_down_to(&self, floor: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_sub_down_to(1, floor)
+                }
+
+                /// Adds only when the checked result is at most `limit`.
+                #[inline]
+                pub fn try_fetch_add_up_to(&self, delta: $value_type, limit: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| super::super::transition::add_up_to(x, delta, limit))
+                }
+
+                /// Subtracts only when the checked result is at least `floor`.
+                #[inline]
+                pub fn try_fetch_sub_down_to(&self, delta: $value_type, floor: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| super::super::transition::sub_down_to(x, delta, floor))
+                }
+            }
+
+            impl<'a> Rmw<'a, $value_type> {
+                /// Increments when the result does not exceed `limit`.
+                #[inline]
+                pub fn try_fetch_inc_up_to(self, limit: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_add_up_to(1, limit)
+                }
+
+                /// Decrements when the result does not fall below `floor`.
+                #[inline]
+                pub fn try_fetch_dec_down_to(self, floor: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_sub_down_to(1, floor)
+                }
+
+                /// Adds only when the checked result is at most `limit`.
+                #[inline]
+                pub fn try_fetch_add_up_to(self, delta: $value_type, limit: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| super::super::transition::add_up_to(x, delta, limit))
+                }
+
+                /// Subtracts only when the checked result is at least `floor`.
+                #[inline]
+                pub fn try_fetch_sub_down_to(self, delta: $value_type, floor: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| super::super::transition::sub_down_to(x, delta, floor))
+                }
+            }
+        )+
+    };
+}
+
+impl_bounded_unsigned_ops!(u8, u16, u32, u64, u128, usize);
+
+macro_rules! impl_bounded_signed_ops {
+    ($($value_type:ty),+ $(,)?) => {
+        $(
+            impl Atomic<$value_type> {
+                /// Increments when the result does not exceed `limit`.
+                #[inline]
+                pub fn try_fetch_inc_up_to(&self, limit: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| x.checked_add(1).filter(|&next| next <= limit))
+                }
+
+                /// Decrements when the result does not fall below `floor`.
+                #[inline]
+                pub fn try_fetch_dec_down_to(&self, floor: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| x.checked_sub(1).filter(|&next| next >= floor))
+                }
+            }
+
+            impl<'a> Rmw<'a, $value_type> {
+                /// Increments when the result does not exceed `limit`.
+                #[inline]
+                pub fn try_fetch_inc_up_to(self, limit: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| x.checked_add(1).filter(|&next| next <= limit))
+                }
+
+                /// Decrements when the result does not fall below `floor`.
+                #[inline]
+                pub fn try_fetch_dec_down_to(self, floor: $value_type) -> Result<$value_type, $value_type> {
+                    self.try_fetch_update(|x| x.checked_sub(1).filter(|&next| next >= floor))
+                }
+            }
+        )+
+    };
+}
+
+impl_bounded_signed_ops!(i8, i16, i32, i64, i128, isize);

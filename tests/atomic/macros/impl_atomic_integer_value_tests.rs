@@ -23,3 +23,12 @@ fn test_impl_atomic_integer_value_generated_methods() {
     assert_eq!(atomic.fetch_xor(0b1010), 0b1001);
     assert_eq!(atomic.load(), 0b0011);
 }
+
+#[test]
+fn test_impl_atomic_integer_value_checked_and_saturating_methods() {
+    let atomic = Atomic::<u32>::new(u32::MAX);
+    assert_eq!(atomic.try_fetch_inc(), Err(u32::MAX));
+    assert_eq!(atomic.try_fetch_add(0), Ok(u32::MAX));
+    assert_eq!(atomic.fetch_saturating_add(1), u32::MAX);
+    assert_eq!(atomic.load(), u32::MAX);
+}

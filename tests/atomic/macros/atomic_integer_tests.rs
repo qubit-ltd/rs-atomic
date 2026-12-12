@@ -12,14 +12,17 @@ macro_rules! test_atomic_integer {
     ($value_type:ty, $test_mod:ident) => {
         mod $test_mod {
             use std::sync::Arc;
-            use std::sync::atomic::Ordering;
             use std::thread;
 
             use qubit_atomic::Atomic;
 
             /// Retries weak compare-and-set after spurious failures, up to a fixed
             /// limit.
-            fn compare_set_weak_until_success(atomic: &Atomic<$value_type>, current: $value_type, new: $value_type) {
+            fn compare_set_weak_until_success(
+                atomic: &Atomic<$value_type>,
+                current: $value_type,
+                new: $value_type,
+            ) {
                 for _ in 0..128 {
                     match atomic.compare_set_weak(current, new) {
                         Ok(()) => return,
@@ -122,7 +125,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_inc_with_ordering() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let old = atomic.fetch_inc_with_ordering(Ordering::AcqRel);
+                let old = atomic.relaxed().fetch_inc();
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 11);
             }
@@ -138,7 +141,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_dec_with_ordering() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let old = atomic.fetch_dec_with_ordering(Ordering::AcqRel);
+                let old = atomic.relaxed().fetch_dec();
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 9);
             }
@@ -154,7 +157,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_add_with_ordering() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let old = atomic.fetch_add_with_ordering(5, Ordering::AcqRel);
+                let old = atomic.relaxed().fetch_add(5);
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 15);
             }
@@ -186,7 +189,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_sub_with_ordering() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let old = atomic.fetch_sub_with_ordering(3, Ordering::AcqRel);
+                let old = atomic.relaxed().fetch_sub(3);
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 7);
             }
@@ -210,7 +213,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_mul() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let old = atomic.fetch_mul(3);
+                let old = atomic.fetch_update(|x| x.wrapping_mul(3));
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 30);
             }
@@ -218,7 +221,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_mul_zero() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let old = atomic.fetch_mul(0);
+                let old = atomic.fetch_update(|x| x.wrapping_mul(0));
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 0);
             }
@@ -226,7 +229,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_mul_one() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let old = atomic.fetch_mul(1);
+                let old = atomic.fetch_update(|x| x.wrapping_mul(1));
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 10);
             }
@@ -235,7 +238,7 @@ macro_rules! test_atomic_integer {
             fn test_fetch_mul_wraps() {
                 let factor = 2 as $value_type;
                 let atomic = Atomic::<$value_type>::new(<$value_type>::MAX);
-                let old = atomic.fetch_mul(factor);
+                let old = atomic.fetch_update(|x| x.wrapping_mul(factor));
                 assert_eq!(old, <$value_type>::MAX);
                 assert_eq!(atomic.load(), <$value_type>::MAX.wrapping_mul(factor));
             }
@@ -243,7 +246,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_div() {
                 let atomic = Atomic::<$value_type>::new(30);
-                let old = atomic.fetch_div(3);
+                let old = atomic.fetch_update(|x| x.wrapping_div(3));
                 assert_eq!(old, 30);
                 assert_eq!(atomic.load(), 10);
             }
@@ -251,16 +254,16 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_div_one() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let old = atomic.fetch_div(1);
+                let old = atomic.fetch_update(|x| x.wrapping_div(1));
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 10);
             }
 
             #[test]
-            #[should_panic(expected = "division by zero")]
-            fn test_fetch_div_by_zero() {
+            fn test_checked_division_by_zero_is_rejected() {
                 let atomic = Atomic::<$value_type>::new(10);
-                atomic.fetch_div(0);
+                assert_eq!(atomic.try_fetch_update(|x| x.checked_div(0)), Err(10));
+                assert_eq!(atomic.load(), 10);
             }
 
             #[test]
@@ -324,12 +327,12 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_try_update_success_and_reject() {
                 let atomic = Atomic::<$value_type>::new(3);
-                let old = atomic.try_update(|x| (x % 2 == 1).then_some(x + 1));
-                assert_eq!(old, Some(3));
+                let old = atomic.try_fetch_update(|x| (x % 2 == 1).then_some(x + 1));
+                assert_eq!(old, Ok(3));
                 assert_eq!(atomic.load(), 4);
 
-                let rejected = atomic.try_update(|x| (x % 2 == 1).then_some(x + 1));
-                assert_eq!(rejected, None);
+                let rejected = atomic.try_fetch_update(|x| (x % 2 == 1).then_some(x + 1));
+                assert_eq!(rejected, Err(4));
                 assert_eq!(atomic.load(), 4);
             }
 
@@ -337,18 +340,18 @@ macro_rules! test_atomic_integer {
             fn test_try_update_and_get_success_and_reject() {
                 let atomic = Atomic::<$value_type>::new(3);
                 let new = atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1));
-                assert_eq!(new, Some(4));
+                assert_eq!(new, Ok(4));
                 assert_eq!(atomic.load(), 4);
 
                 let rejected = atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1));
-                assert_eq!(rejected, None);
+                assert_eq!(rejected, Err(4));
                 assert_eq!(atomic.load(), 4);
             }
 
             #[test]
             fn test_get_and_accumulate() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let old = atomic.fetch_accumulate(5, |a, b| a + b);
+                let old = atomic.fetch_update(|a| a + 5);
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 15);
             }
@@ -356,7 +359,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_accumulate_and_get() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let new = atomic.accumulate_and_get(5, |a, b| a + b);
+                let new = atomic.update_and_get(|a| a + 5);
                 assert_eq!(new, 15);
                 assert_eq!(atomic.load(), 15);
             }
@@ -455,7 +458,7 @@ macro_rules! test_atomic_integer {
                     let counter = counter.clone();
                     let handle = thread::spawn(move || {
                         for _ in 0..10 {
-                            counter.fetch_accumulate(1, |a, b| a.wrapping_add(b));
+                            counter.fetch_update(|a| a.wrapping_add(1));
                         }
                     });
                     handles.push(handle);
@@ -525,7 +528,7 @@ macro_rules! test_atomic_integer {
                 for _ in 0..5 {
                     let atomic = atomic.clone();
                     let handle = thread::spawn(move || {
-                        atomic.fetch_mul(2);
+                        atomic.fetch_update(|x| x.wrapping_mul(2));
                     });
                     handles.push(handle);
                 }
@@ -548,7 +551,7 @@ macro_rules! test_atomic_integer {
                 for _ in 0..5 {
                     let atomic = atomic.clone();
                     let handle = thread::spawn(move || {
-                        atomic.fetch_div(2);
+                        atomic.fetch_update(|x| x.wrapping_div(2));
                     });
                     handles.push(handle);
                 }
@@ -665,7 +668,7 @@ macro_rules! test_atomic_integer {
             fn test_trait_atomic_integer_fetch_mul() {
                 fn test_integer(atomic: &Atomic<$value_type>) {
                     atomic.store(5);
-                    let old = atomic.fetch_mul(3);
+                    let old = atomic.fetch_update(|x| x.wrapping_mul(3));
                     assert_eq!(old, 5);
                     assert_eq!(atomic.load(), 15);
                 }
@@ -678,7 +681,7 @@ macro_rules! test_atomic_integer {
             fn test_trait_atomic_integer_fetch_div() {
                 fn test_integer(atomic: &Atomic<$value_type>) {
                     atomic.store(20);
-                    let old = atomic.fetch_div(4);
+                    let old = atomic.fetch_update(|x| x.wrapping_div(4));
                     assert_eq!(old, 20);
                     assert_eq!(atomic.load(), 5);
                 }
@@ -699,10 +702,10 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_inner_operations() {
                 let atomic = Atomic::<$value_type>::new(10);
-                atomic.inner().store(100, Ordering::Relaxed);
-                assert_eq!(atomic.inner().load(Ordering::Relaxed), 100);
+                atomic.store(100);
+                assert_eq!(atomic.load(), 100);
 
-                let old = atomic.inner().fetch_add(5, Ordering::Relaxed);
+                let old = atomic.fetch_add(5);
                 assert_eq!(old, 100);
                 assert_eq!(atomic.load(), 105);
             }
@@ -725,7 +728,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_get_and_accumulate_multiply() {
                 let atomic = Atomic::<$value_type>::new(2);
-                let old = atomic.fetch_accumulate(3, |a, b| a.wrapping_mul(b));
+                let old = atomic.fetch_update(|a| a.wrapping_mul(3));
                 assert_eq!(old, 2);
                 assert_eq!(atomic.load(), 6);
             }
@@ -863,9 +866,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_inner_compare_exchange_failure() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let result = atomic
-                    .inner()
-                    .compare_exchange(5, 15, Ordering::AcqRel, Ordering::Acquire);
+                let result = atomic.compare_exchange(5, 15);
                 assert!(result.is_err());
                 assert_eq!(result.unwrap_err(), 10);
                 assert_eq!(atomic.load(), 10);
@@ -874,9 +875,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_inner_compare_exchange_weak_failure() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let result = atomic
-                    .inner()
-                    .compare_exchange_weak(5, 15, Ordering::AcqRel, Ordering::Acquire);
+                let result = atomic.compare_exchange_weak(5, 15);
                 assert!(result.is_err());
                 assert_eq!(result.unwrap_err(), 10);
                 assert_eq!(atomic.load(), 10);
@@ -887,23 +886,23 @@ macro_rules! test_atomic_integer {
                 let atomic = Atomic::<$value_type>::new(10);
 
                 // Test fetch_sub
-                let old = atomic.inner().fetch_sub(3, Ordering::Relaxed);
+                let old = atomic.fetch_sub(3);
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 7);
 
                 // Test fetch_and
                 atomic.store(0b1111);
-                let old = atomic.inner().fetch_and(0b1100, Ordering::Relaxed);
+                let old = atomic.fetch_and(0b1100);
                 assert_eq!(old, 0b1111);
                 assert_eq!(atomic.load(), 0b1100);
 
                 // Test fetch_or
-                let old = atomic.inner().fetch_or(0b0011, Ordering::Relaxed);
+                let old = atomic.fetch_or(0b0011);
                 assert_eq!(old, 0b1100);
                 assert_eq!(atomic.load(), 0b1111);
 
                 // Test fetch_xor
-                let old = atomic.inner().fetch_xor(0b0101, Ordering::Relaxed);
+                let old = atomic.fetch_xor(0b0101);
                 assert_eq!(old, 0b1111);
                 assert_eq!(atomic.load(), 0b1010);
             }
@@ -913,22 +912,22 @@ macro_rules! test_atomic_integer {
                 let atomic = Atomic::<$value_type>::new(10);
 
                 // Test fetch_max with larger value
-                let old = atomic.inner().fetch_max(20, Ordering::Relaxed);
+                let old = atomic.fetch_max(20);
                 assert_eq!(old, 10);
                 assert_eq!(atomic.load(), 20);
 
                 // Test fetch_max with smaller value
-                let old = atomic.inner().fetch_max(15, Ordering::Relaxed);
+                let old = atomic.fetch_max(15);
                 assert_eq!(old, 20);
                 assert_eq!(atomic.load(), 20);
 
                 // Test fetch_min with smaller value
-                let old = atomic.inner().fetch_min(5, Ordering::Relaxed);
+                let old = atomic.fetch_min(5);
                 assert_eq!(old, 20);
                 assert_eq!(atomic.load(), 5);
 
                 // Test fetch_min with larger value
-                let old = atomic.inner().fetch_min(10, Ordering::Relaxed);
+                let old = atomic.fetch_min(10);
                 assert_eq!(old, 5);
                 assert_eq!(atomic.load(), 5);
             }
@@ -936,7 +935,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_get_and_accumulate_divide() {
                 let atomic = Atomic::<$value_type>::new(20);
-                let old = atomic.fetch_accumulate(4, |a, b| if b != 0 { a / b } else { a });
+                let old = atomic.fetch_update(|a| a.wrapping_div(4));
                 assert_eq!(old, 20);
                 assert_eq!(atomic.load(), 5);
             }
@@ -958,11 +957,48 @@ macro_rules! test_atomic_integer {
             }
 
             #[test]
+            fn test_checked_arithmetic_returns_old_and_new_values() {
+                let atomic = Atomic::<$value_type>::new(10);
+                assert_eq!(atomic.try_fetch_add(3), Ok(10));
+                assert_eq!(atomic.try_fetch_sub(2), Ok(13));
+                assert_eq!(atomic.try_fetch_inc(), Ok(11));
+                assert_eq!(atomic.try_fetch_dec(), Ok(12));
+                assert_eq!(atomic.try_add_and_get(4), Ok(15));
+                assert_eq!(atomic.try_sub_and_get(2), Ok(13));
+                assert_eq!(atomic.try_inc_and_get(), Ok(14));
+                assert_eq!(atomic.try_dec_and_get(), Ok(13));
+                assert_eq!(atomic.load(), 13);
+            }
+
+            #[test]
+            fn test_checked_and_saturating_arithmetic_at_limits() {
+                let atomic = Atomic::<$value_type>::new(<$value_type>::MAX);
+                assert_eq!(atomic.try_fetch_inc(), Err(<$value_type>::MAX));
+                assert_eq!(atomic.try_inc_and_get(), Err(<$value_type>::MAX));
+                assert_eq!(atomic.fetch_saturating_add(1), <$value_type>::MAX);
+                assert_eq!(atomic.load(), <$value_type>::MAX);
+
+                let atomic = Atomic::<$value_type>::new(<$value_type>::MIN);
+                assert_eq!(atomic.try_fetch_dec(), Err(<$value_type>::MIN));
+                assert_eq!(atomic.try_dec_and_get(), Err(<$value_type>::MIN));
+                assert_eq!(atomic.fetch_saturating_sub(1), <$value_type>::MIN);
+                assert_eq!(atomic.load(), <$value_type>::MIN);
+            }
+
+            #[test]
+            fn test_rmw_checked_arithmetic_matches_default_view() {
+                let atomic = Atomic::<$value_type>::new(10);
+                assert_eq!(atomic.relaxed().try_fetch_add(2), Ok(10));
+                assert_eq!(atomic.relaxed().try_add_and_get(3), Ok(15));
+                assert_eq!(atomic.relaxed().try_fetch_dec(), Ok(15));
+                assert_eq!(atomic.relaxed().fetch_saturating_add(1), 14);
+                assert_eq!(atomic.load(), 15);
+            }
+
+            #[test]
             fn test_inner_compare_exchange_success() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let result = atomic
-                    .inner()
-                    .compare_exchange(10, 15, Ordering::AcqRel, Ordering::Acquire);
+                let result = atomic.compare_exchange(10, 15);
                 assert!(result.is_ok());
                 assert_eq!(result.unwrap(), 10);
                 assert_eq!(atomic.load(), 15);
@@ -971,9 +1007,7 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_inner_compare_exchange_weak_success() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let result = atomic
-                    .inner()
-                    .compare_exchange_weak(10, 15, Ordering::AcqRel, Ordering::Acquire);
+                let result = atomic.compare_exchange_weak(10, 15);
                 assert!(result.is_ok());
                 assert_eq!(result.unwrap(), 10);
                 assert_eq!(atomic.load(), 15);
