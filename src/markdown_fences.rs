@@ -6,8 +6,14 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
+#[derive(Debug, PartialEq, Eq)]
+struct RustSnippet {
+    source: String,
+    attributes: Vec<String>,
+}
+
 /// Extracts complete Rust and `rs` fenced code blocks from Markdown.
-pub(crate) fn extract_rust_snippets(markdown: &str) -> Vec<String> {
+fn extract_rust_snippets(markdown: &str) -> Vec<RustSnippet> {
     let mut snippets = Vec::new();
     let mut fence: Option<Fence> = None;
     let mut current = String::new();
@@ -16,7 +22,10 @@ pub(crate) fn extract_rust_snippets(markdown: &str) -> Vec<String> {
         if let Some(open) = fence.as_ref() {
             if is_closing_fence(line, open) {
                 if open.accepted {
-                    snippets.push(current.trim().to_owned());
+                    snippets.push(RustSnippet {
+                        source: current.trim().to_owned(),
+                        attributes: open.attributes.clone(),
+                    });
                 }
                 current.clear();
                 fence = None;
@@ -32,11 +41,49 @@ pub(crate) fn extract_rust_snippets(markdown: &str) -> Vec<String> {
     snippets
 }
 
+/// Renders accepted Markdown snippets as Rustdoc code fences.
+pub(crate) fn render_rust_doctests(markdown: &str) -> String {
+    let mut doctest = String::new();
+    for snippet in extract_rust_snippets(markdown) {
+        let fence_length = longest_backtick_run(&snippet.source)
+            .saturating_add(1)
+            .max(3);
+        let fence = "`".repeat(fence_length);
+        doctest.push_str(&fence);
+        doctest.push_str("rust");
+        for attribute in snippet.attributes {
+            doctest.push(',');
+            doctest.push_str(&attribute);
+        }
+        doctest.push('\n');
+        doctest.push_str(&snippet.source);
+        doctest.push('\n');
+        doctest.push_str(&fence);
+        doctest.push_str("\n\n");
+    }
+    doctest
+}
+
+fn longest_backtick_run(source: &str) -> usize {
+    let mut longest = 0;
+    let mut current = 0;
+    for byte in source.bytes() {
+        if byte == b'`' {
+            current += 1;
+            longest = longest.max(current);
+        } else {
+            current = 0;
+        }
+    }
+    longest
+}
+
 #[derive(Debug)]
 struct Fence {
     symbol: char,
     length: usize,
     accepted: bool,
+    attributes: Vec<String>,
 }
 
 fn parse_opening_fence(line: &str) -> Option<Fence> {
@@ -60,13 +107,33 @@ fn parse_opening_fence(line: &str) -> Option<Fence> {
         .filter(|tag| !tag.is_empty())
         .collect();
     let is_rust = matches!(tags.first(), Some(&"rust" | &"rs"));
-    let is_skipped = tags.iter().any(|tag| matches!(*tag, "compile_fail" | "ignore"));
+    let is_skipped = tags
+        .iter()
+        .any(|tag| matches!(*tag, "compile_fail" | "ignore"));
+
+    let attributes = if is_rust {
+        tags.iter()
+            .skip(1)
+            .filter(|tag| is_rustdoc_attribute(tag))
+            .map(|tag| (*tag).to_owned())
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     Some(Fence {
         symbol,
         length,
         accepted: is_rust && !is_skipped,
+        attributes,
     })
+}
+
+fn is_rustdoc_attribute(tag: &str) -> bool {
+    matches!(
+        tag,
+        "no_run" | "should_panic" | "edition2015" | "edition2018" | "edition2021" | "edition2024"
+    )
 }
 
 fn is_closing_fence(line: &str, open: &Fence) -> bool {
@@ -77,32 +144,44 @@ fn is_closing_fence(line: &str, open: &Fence) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::extract_rust_snippets;
+    use super::{extract_rust_snippets, render_rust_doctests};
 
     #[test]
     fn test_four_backtick_text_ignores_inner_rust_fence() {
         let markdown = "````text\n```rust\nwrong();\n```\n````\n```rust\nlet x = 1;\n```";
 
-        assert_eq!(extract_rust_snippets(markdown), ["let x = 1;"]);
+        assert_eq!(extract_rust_snippets(markdown)[0].source, "let x = 1;");
     }
 
     #[test]
     fn test_closing_fence_must_match_symbol_and_minimum_length() {
         let markdown = "````rust\nlet x = 1;\n```\nlet y = 2;\n````";
 
-        assert_eq!(extract_rust_snippets(markdown), ["let x = 1;\n```\nlet y = 2;"]);
+        assert_eq!(
+            extract_rust_snippets(markdown)[0].source,
+            "let x = 1;\n```\nlet y = 2;"
+        );
     }
 
     #[test]
     fn test_compile_fail_and_ignore_fences_are_skipped() {
-        let markdown =
-            "```rust,compile_fail\ninvalid();\n```\n```rs ignore\nalso_invalid();\n```\n```rs\nlet x = 1;\n```";
+        let markdown = "```rust,compile_fail\ninvalid();\n```\n```rs ignore\nalso_invalid();\n```\n```rs\nlet x = 1;\n```";
 
-        assert_eq!(extract_rust_snippets(markdown), ["let x = 1;"]);
+        assert_eq!(extract_rust_snippets(markdown)[0].source, "let x = 1;");
     }
 
     #[test]
     fn test_unclosed_rust_fence_is_not_emitted() {
-        assert_eq!(extract_rust_snippets("```rust\nlet x = 1;"), Vec::<String>::new());
+        assert!(extract_rust_snippets("```rust\nlet x = 1;").is_empty());
+    }
+
+    #[test]
+    fn test_render_preserves_attributes_and_escapes_nested_fences() {
+        let markdown = "```rs,no_run\npanic!(\"compile only\");\n```\n```rust,should_panic\npanic!(\"expected\");\n```\n````rust\nlet s = r#\"```\"#;\n````";
+        let rendered = render_rust_doctests(markdown);
+
+        assert!(rendered.contains("```rust,no_run\npanic!(\"compile only\");\n```"));
+        assert!(rendered.contains("```rust,should_panic\npanic!(\"expected\");\n```"));
+        assert!(rendered.contains("````rust\nlet s = r#\"```\"#;\n````"));
     }
 }
