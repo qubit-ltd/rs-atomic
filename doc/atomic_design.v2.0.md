@@ -1,3 +1,7 @@
+> This design note records the decisions made for the 0.19 API. For current usage instructions, see the [user guide](user_guide.md). The earlier 0.19 Chinese design record remains available as a historical decision record.
+
+> This design note records the decisions made for the 0.19 API. For current usage instructions, see the [user guide](user_guide.md). The earlier 0.19 Chinese design record remains available as a historical decision record.
+
 # Qubit Atomic Design Notes
 
 This document records the design decisions behind `qubit-atomic`. It is not an
