@@ -10,7 +10,10 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
+use std::time::Instant;
 
 use qubit_atomic::AtomicRef;
 
@@ -315,6 +318,29 @@ fn test_try_update_retries_then_rejects_after_deterministic_race() {
 }
 
 #[test]
+fn test_try_update_reference_retries_then_rejects_after_deterministic_race() {
+    let initial = Arc::new(1);
+    let competing = Arc::new(11);
+    let atomic = AtomicRef::new(Arc::clone(&initial));
+    let calls = Cell::new(0);
+
+    let result = atomic.try_update(|current| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 1 {
+            atomic.store(Arc::clone(&competing));
+            Some(Arc::new(**current + 100))
+        } else {
+            assert!(Arc::ptr_eq(current, &competing));
+            None
+        }
+    });
+
+    assert!(result.is_none());
+    assert_eq!(calls.get(), 2);
+    assert!(Arc::ptr_eq(&atomic.load(), &competing));
+}
+
+#[test]
 fn test_update_and_get_retry_path() {
     let atomic = AtomicRef::new(Arc::new(1));
     let raced = Cell::new(false);
@@ -344,6 +370,29 @@ fn test_try_update_and_get_retry_path() {
 
     assert_eq!(*new.expect("retry should eventually update"), 22);
     assert_eq!(*atomic.load(), 22);
+}
+
+#[test]
+fn test_try_update_and_get_reference_retries_then_rejects_after_deterministic_race() {
+    let initial = Arc::new(1);
+    let competing = Arc::new(11);
+    let atomic = AtomicRef::new(Arc::clone(&initial));
+    let calls = Cell::new(0);
+
+    let result = atomic.try_update_and_get(|current| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 1 {
+            atomic.store(Arc::clone(&competing));
+            Some(Arc::new(**current + 100))
+        } else {
+            assert!(Arc::ptr_eq(current, &competing));
+            None
+        }
+    });
+
+    assert!(result.is_none());
+    assert_eq!(calls.get(), 2);
+    assert!(Arc::ptr_eq(&atomic.load(), &competing));
 }
 
 #[test]
@@ -684,32 +733,53 @@ fn test_load_guard_observes_one_published_snapshot() {
         name: "version-0".to_string(),
     });
     let atomic = Arc::new(AtomicRef::new(initial));
-    let barrier = Arc::new(std::sync::Barrier::new(2));
+    let (ready_sender, ready_receiver) = mpsc::channel();
     let reader_atomic = Arc::clone(&atomic);
-    let reader_barrier = Arc::clone(&barrier);
     let reader = thread::spawn(move || {
         let initial_snapshot = reader_atomic.load_guard();
         assert_eq!(initial_snapshot.value, 0);
         assert_eq!(initial_snapshot.name, "version-0");
         drop(initial_snapshot);
-        reader_barrier.wait();
+        if ready_sender.send(()).is_err() {
+            return None;
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let snapshot = reader_atomic.load_guard();
             assert_eq!(snapshot.name, format!("version-{}", snapshot.value));
             if snapshot.value == 7 {
-                break snapshot.value;
+                return Some(snapshot.value);
             }
             assert_eq!(snapshot.value, 0, "the single publication has only two versions");
+            if Instant::now() >= deadline {
+                panic!(
+                    "reader did not observe version-7 before deadline; last observed value/name: {}/{}",
+                    snapshot.value,
+                    snapshot.name
+                );
+            }
             thread::yield_now();
         }
     });
 
-    barrier.wait();
+    match ready_receiver.recv_timeout(Duration::from_secs(5)) {
+        Ok(()) => {}
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            drop(ready_receiver);
+            reader.join().expect("snapshot reader should complete");
+            panic!("snapshot reader disconnected before signaling readiness");
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            drop(ready_receiver);
+            reader.join().expect("snapshot reader should complete");
+            panic!("snapshot reader did not signal readiness before deadline");
+        }
+    }
     atomic.store(Arc::new(TestData {
         value: 7,
         name: "version-7".to_string(),
     }));
-    assert_eq!(reader.join().expect("snapshot reader should complete"), 7);
+    assert_eq!(reader.join().expect("snapshot reader should complete"), Some(7));
 }
 
 #[test]
