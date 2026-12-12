@@ -685,14 +685,24 @@ fn test_load_guard_observes_one_published_snapshot() {
     let reader_atomic = Arc::clone(&atomic);
     let reader_barrier = Arc::clone(&barrier);
     let reader = thread::spawn(move || {
+        let initial_snapshot = reader_atomic.load_guard();
+        assert_eq!(initial_snapshot.value, 0);
+        assert_eq!(initial_snapshot.name, "version-0");
+        drop(initial_snapshot);
         reader_barrier.wait();
-        let snapshot = reader_atomic.load_guard();
-        assert_eq!(snapshot.name, format!("version-{}", snapshot.value));
-        snapshot.value
+        loop {
+            let snapshot = reader_atomic.load_guard();
+            assert_eq!(snapshot.name, format!("version-{}", snapshot.value));
+            if snapshot.value == 7 {
+                break snapshot.value;
+            }
+            assert_eq!(snapshot.value, 0, "the single publication has only two versions");
+            thread::yield_now();
+        }
     });
 
-    atomic.store(Arc::new(TestData { value: 7, name: "version-7".to_string() }));
     barrier.wait();
+    atomic.store(Arc::new(TestData { value: 7, name: "version-7".to_string() }));
     assert_eq!(reader.join().expect("snapshot reader should complete"), 7);
 }
 
