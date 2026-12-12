@@ -116,7 +116,8 @@ impl AtomicBool {
     /// - Writes sequenced before that release are visible after this load.
     /// - Prevents reordering of subsequent reads/writes before this load.
     ///
-    /// An acquire load alone does not establish synchronization with every release.
+    /// An acquire load alone does not establish synchronization with every
+    /// release.
     ///
     /// # Returns
     ///
@@ -211,8 +212,8 @@ impl AtomicBool {
     /// # Memory Ordering
     ///
     /// - **Success**: The acquire read side synchronizes only if it reads from
-    ///   a release operation or its release sequence; the successful write
-    ///   side publishes prior writes.
+    ///   a release operation or its release sequence; the successful write side
+    ///   publishes prior writes.
     /// - **Failure**: Uses `Acquire` ordering for the value actually observed.
     ///   It synchronizes only if that value came from a release operation or
     ///   its release sequence.

@@ -45,9 +45,7 @@ fn extract_rust_snippets(markdown: &str) -> Vec<RustSnippet> {
 pub(crate) fn render_rust_doctests(markdown: &str) -> String {
     let mut doctest = String::new();
     for snippet in extract_rust_snippets(markdown) {
-        let fence_length = longest_backtick_run(&snippet.source)
-            .saturating_add(1)
-            .max(3);
+        let fence_length = longest_backtick_run(&snippet.source).saturating_add(1).max(3);
         let fence = "`".repeat(fence_length);
         doctest.push_str(&fence);
         doctest.push_str("rust");
@@ -107,9 +105,7 @@ fn parse_opening_fence(line: &str) -> Option<Fence> {
         .filter(|tag| !tag.is_empty())
         .collect();
     let is_rust = matches!(tags.first(), Some(&"rust" | &"rs"));
-    let is_skipped = tags
-        .iter()
-        .any(|tag| matches!(*tag, "compile_fail" | "ignore"));
+    let is_skipped = tags.iter().any(|tag| matches!(*tag, "compile_fail" | "ignore"));
 
     let attributes = if is_rust {
         tags.iter().skip(1).map(|tag| (*tag).to_owned()).collect()
@@ -133,7 +129,8 @@ fn is_closing_fence(line: &str, open: &Fence) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_rust_snippets, render_rust_doctests};
+    use super::extract_rust_snippets;
+    use super::render_rust_doctests;
 
     #[test]
     fn test_four_backtick_text_ignores_inner_rust_fence() {
@@ -146,22 +143,21 @@ mod tests {
     fn test_closing_fence_must_match_symbol_and_minimum_length() {
         let markdown = "````rust\nlet x = 1;\n```\nlet y = 2;\n````";
 
-        assert_eq!(
-            extract_rust_snippets(markdown)[0].source,
-            "let x = 1;\n```\nlet y = 2;"
-        );
+        assert_eq!(extract_rust_snippets(markdown)[0].source, "let x = 1;\n```\nlet y = 2;");
     }
 
     #[test]
     fn test_compile_fail_and_ignore_fences_are_skipped() {
-        let markdown = "```rust,compile_fail\ninvalid();\n```\n```rs ignore\nalso_invalid();\n```\n```rs\nlet x = 1;\n```";
+        let markdown =
+            "```rust,compile_fail\ninvalid();\n```\n```rs ignore\nalso_invalid();\n```\n```rs\nlet x = 1;\n```";
 
         assert_eq!(extract_rust_snippets(markdown)[0].source, "let x = 1;");
     }
 
     #[test]
     fn test_compile_fail_and_ignore_are_skipped_with_other_attributes() {
-        let markdown = "```rust,compile_fail,allow_fail\ninvalid();\n```\n```rs,test_harness,ignore\nalso_invalid();\n```";
+        let markdown =
+            "```rust,compile_fail,allow_fail\ninvalid();\n```\n```rs,test_harness,ignore\nalso_invalid();\n```";
 
         assert!(extract_rust_snippets(markdown).is_empty());
         assert!(render_rust_doctests(markdown).is_empty());
@@ -184,8 +180,7 @@ mod tests {
 
     #[test]
     fn test_render_preserves_additional_rustdoc_attributes() {
-        let markdown =
-            "```rust,allow_fail\nassert!(true);\n```\n```rs,test_harness\nassert!(true);\n```";
+        let markdown = "```rust,allow_fail\nassert!(true);\n```\n```rs,test_harness\nassert!(true);\n```";
 
         let rendered = render_rust_doctests(markdown);
 

@@ -24,21 +24,15 @@ fn main() {
     }
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo must set OUT_DIR"));
-    for (readme, output) in [
-        ("README.md", "readme_en.md"),
-        ("README.zh_CN.md", "readme_zh_cn.md"),
-    ] {
-        let markdown = fs::read_to_string(readme)
-            .unwrap_or_else(|error| panic!("failed to read {readme}: {error}"));
+    for (readme, output) in [("README.md", "readme_en.md"), ("README.zh_CN.md", "readme_zh_cn.md")] {
+        let markdown = fs::read_to_string(readme).unwrap_or_else(|error| panic!("failed to read {readme}: {error}"));
         let doctest = markdown_fences::render_rust_doctests(&markdown);
         assert!(!doctest.is_empty(), "{readme} contains no Rust snippets");
-        fs::write(out_dir.join(output), doctest)
-            .unwrap_or_else(|error| panic!("failed to write {output}: {error}"));
+        fs::write(out_dir.join(output), doctest).unwrap_or_else(|error| panic!("failed to write {output}: {error}"));
     }
 
     let fixture = "tests/fixtures/readme_doctest_boundaries.md";
-    let markdown = fs::read_to_string(fixture)
-        .unwrap_or_else(|error| panic!("failed to read {fixture}: {error}"));
+    let markdown = fs::read_to_string(fixture).unwrap_or_else(|error| panic!("failed to read {fixture}: {error}"));
     let doctest = markdown_fences::render_rust_doctests(&markdown);
     assert!(!doctest.is_empty(), "{fixture} contains no Rust snippets");
     fs::write(out_dir.join("readme_doctest_boundaries.md"), doctest)

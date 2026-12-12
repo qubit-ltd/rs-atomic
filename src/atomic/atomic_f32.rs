@@ -29,8 +29,8 @@ use crate::atomic::atomic_ops::AtomicOps;
 /// synchronize only when they observe a corresponding release store or release
 /// sequence; only successful RMWs have a release write side. Failed Acquire CAS
 /// operations relate only to the value they actually observe. CAS-based
-/// floating-point arithmetic and updates use the same success/failure pair. Integer counter
-/// add/sub/inc/dec operations instead default to `Relaxed`.
+/// floating-point arithmetic and updates use the same success/failure pair.
+/// Integer counter add/sub/inc/dec operations instead default to `Relaxed`.
 ///
 /// - **Read operations** (`load`): Use `Acquire` ordering. This synchronizes
 ///   with a `Release` store or its release sequence only when the load observes
@@ -41,9 +41,10 @@ use crate::atomic::atomic_ops::AtomicOps;
 ///   release sequence.
 ///
 /// - **Read-Modify-Write operations** use `AcqRel` on success and `Acquire` on
-///   failure. The acquire read side synchronizes only when it observes a release
-///   operation or its release sequence; only a successful write side publishes
-///   prior writes. A failed Acquire CAS relates only to its observed value.
+///   failure. The acquire read side synchronizes only when it observes a
+///   release operation or its release sequence; only a successful write side
+///   publishes prior writes. A failed Acquire CAS relates only to its observed
+///   value.
 /// - **CAS-based arithmetic** uses `AcqRel` on successful updates and `Acquire`
 ///   on failed attempts, with the same conditional synchronization.
 ///
@@ -134,8 +135,9 @@ impl AtomicF32 {
     /// # Memory Ordering
     ///
     /// Uses `Acquire` ordering on the underlying `AtomicU32`. It synchronizes
-    /// with a release store or its release sequence only when this load observes
-    /// it; writes sequenced before that release are then visible after this load.
+    /// with a release store or its release sequence only when this load
+    /// observes it; writes sequenced before that release are then visible after
+    /// this load.
     ///
     /// # Returns
     ///
@@ -226,8 +228,8 @@ impl AtomicF32 {
     /// # Memory Ordering
     ///
     /// - **Success**: The acquire read side synchronizes only if it reads from
-    ///   a release operation or its release sequence; the successful write
-    ///   side publishes prior writes.
+    ///   a release operation or its release sequence; the successful write side
+    ///   publishes prior writes.
     /// - **Failure**: Uses `Acquire` ordering for the value actually observed.
     ///   It synchronizes only if that value came from a release operation or
     ///   its release sequence.

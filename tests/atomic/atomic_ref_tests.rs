@@ -754,8 +754,7 @@ fn test_load_guard_observes_one_published_snapshot() {
             if Instant::now() >= deadline {
                 panic!(
                     "reader did not observe version-7 before deadline; last observed value/name: {}/{}",
-                    snapshot.value,
-                    snapshot.name
+                    snapshot.value, snapshot.name
                 );
             }
             thread::yield_now();

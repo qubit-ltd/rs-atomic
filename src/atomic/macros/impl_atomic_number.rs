@@ -36,16 +36,16 @@ macro_rules! impl_atomic_number {
         ///
         /// This type uses carefully chosen default memory orderings:
         ///
-        /// - **Read operations** (`load`): Use `Acquire` ordering. This
-        ///   synchronizes with a `Release` store or its release sequence only
-        ///   when the load observes that store or sequence.
-        /// - **Write operations** (`store`): Use `Release` ordering to publish
-        ///   prior writes to an acquire operation that observes this store or
-        ///   its release sequence.
+        /// - **Read operations** (`load`): Use `Acquire` ordering. This synchronizes
+        ///   with a `Release` store or its release sequence only when the load observes
+        ///   that store or sequence.
+        /// - **Write operations** (`store`): Use `Release` ordering to publish prior
+        ///   writes to an acquire operation that observes this store or its release
+        ///   sequence.
         /// - **Read-Modify-Write** (`swap`, CAS): Use `AcqRel`; the read side
-        ///   synchronizes only when it reads from a release operation or its
-        ///   release sequence, and only a successful write side publishes prior
-        ///   writes. A failed Acquire CAS relates only to its observed value.
+        ///   synchronizes only when it reads from a release operation or its release
+        ///   sequence, and only a successful write side publishes prior writes. A
+        ///   failed Acquire CAS relates only to its observed value.
         /// - **Counter arithmetic** (`fetch_inc`, `fetch_dec`, `fetch_add`,
         ///   `fetch_sub`): Use `Relaxed` ordering for optimal performance in pure
         ///   counting scenarios where no other data needs synchronization. Use the
@@ -234,12 +234,12 @@ macro_rules! impl_atomic_number {
             ///
             /// # Memory Ordering
             ///
-            /// - **Success**: The acquire read side synchronizes only when it
-            ///   reads from a release operation or its release sequence; the
-            ///   successful write side publishes prior writes.
-            /// - **Failure**: Uses `Acquire` ordering for the value actually
-            ///   observed and synchronizes only if it came from a release or its
-            ///   release sequence.
+            /// - **Success**: The acquire read side synchronizes only when it reads
+            ///   from a release operation or its release sequence; the successful write
+            ///   side publishes prior writes.
+            /// - **Failure**: Uses `Acquire` ordering for the value actually observed
+            ///   and synchronizes only if it came from a release or its release
+            ///   sequence.
             ///
             /// This is the standard CAS pattern: on success, we need
             /// Release to publish our write; on failure, Acquire can
