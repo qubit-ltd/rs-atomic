@@ -1,13 +1,12 @@
 [package]
 name = "qubit-atomic"
-version = "0.17.12"
+version = "0.18.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.100.1"
 authors = ["Haixing Hu <starfish.hu@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/qubit-ltd/rs-atomic"
 description = "User-friendly atomic operations wrapper providing JDK-like atomic API"
-homepage = "https://github.com/qubit-ltd/rs-atomic"
 documentation = "https://docs.rs/qubit-atomic"
 readme = "README.md"
 keywords = ["atomic", "concurrent", "lock-free", "thread-safe", "qubit"]
