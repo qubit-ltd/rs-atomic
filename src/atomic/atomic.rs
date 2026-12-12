@@ -22,6 +22,8 @@ mod number_ops;
 mod integer_ops;
 // Provides logical methods for boolean values.
 mod bool_ops;
+// Implements bitwise methods for integer values.
+mod bit_ops;
 // Implements conditional scalar update methods.
 mod update;
 // Implements standard traits for the atomic wrapper.
