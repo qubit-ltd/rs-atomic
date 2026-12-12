@@ -27,6 +27,7 @@ mod atomic_isize;
 mod atomic_number_ops;
 mod atomic_ops;
 mod atomic_ref;
+mod snapshot_guard;
 mod atomic_signed_count;
 mod atomic_try_update;
 mod atomic_u128;
@@ -48,6 +49,7 @@ pub use rmw::Rmw;
 pub use rmw_order::RmwOrder;
 pub use atomic_count::AtomicCount;
 pub use atomic_ref::AtomicRef;
+pub use snapshot_guard::SnapshotGuard;
 pub use atomic_signed_count::AtomicSignedCount;
 
 /// Concrete primitive atomic wrappers for const initialization use cases.

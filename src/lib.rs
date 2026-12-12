@@ -82,3 +82,4 @@ pub use atomic::{
 pub use atomic::AtomicCount;
 pub use atomic::AtomicRef;
 pub use atomic::AtomicSignedCount;
+pub use atomic::SnapshotGuard;
