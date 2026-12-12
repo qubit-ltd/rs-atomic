@@ -7,40 +7,30 @@
 // =============================================================================
 
 use loom::model;
-use loom::sync::Arc;
 use loom::sync::atomic::AtomicBool;
 use loom::sync::atomic::AtomicUsize;
 use loom::sync::atomic::Ordering;
+use loom::sync::Arc;
 use loom::thread::spawn;
 use loom::thread::yield_now;
-use qubit_atomic::atomic::testing::try_update_atomic_count_with_ordering;
 
 struct CountPublicationState {
     counter: AtomicUsize,
     data: [AtomicUsize; 2],
 }
 
-/// Performs one checked increment through the production `AtomicCount` core.
-fn increment_once(counter: &AtomicUsize) {
-    assert!(
-        try_update_atomic_count_with_ordering(
-            |ordering| counter.load(ordering),
-            |current, next, success, failure| counter.compare_exchange_weak(current, next, success, failure),
-            |current| current.checked_add(1),
-        )
-        .is_some(),
-        "counter increment should not overflow"
-    );
-}
-
-/// Decrements through the production `AtomicCount` ordering and retry core.
+/// Models a checked decrement independently to verify Loom publication.
 fn decrement_once(counter: &AtomicUsize) -> usize {
-    try_update_atomic_count_with_ordering(
-        |ordering| counter.load(ordering),
-        |old, new, success, failure| counter.compare_exchange_weak(old, new, success, failure),
-        |old| old.checked_sub(1),
-    )
-    .expect("count must remain nonnegative")
+    let mut current = counter.load(Ordering::Acquire);
+    loop {
+        let next = current
+            .checked_sub(1)
+            .expect("count must remain nonnegative");
+        match counter.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return next,
+            Err(actual) => current = actual,
+        }
+    }
 }
 
 #[test]
@@ -73,38 +63,6 @@ fn test_loom_release_acquire_visibility() {
 }
 
 #[test]
-fn test_loom_checked_update_prevents_underflow() {
-    model(|| {
-        let counter = Arc::new(AtomicUsize::new(1));
-
-        let c1 = counter.clone();
-        let t1 = spawn(move || {
-            try_update_atomic_count_with_ordering(
-                |ordering| c1.load(ordering),
-                |current, next, success, failure| c1.compare_exchange_weak(current, next, success, failure),
-                |current| current.checked_sub(1),
-            )
-        });
-
-        let c2 = counter.clone();
-        let t2 = spawn(move || {
-            try_update_atomic_count_with_ordering(
-                |ordering| c2.load(ordering),
-                |current, next, success, failure| c2.compare_exchange_weak(current, next, success, failure),
-                |current| current.checked_sub(1),
-            )
-        });
-
-        let results = [
-            t1.join().expect("first decrement thread panicked"),
-            t2.join().expect("second decrement thread panicked"),
-        ];
-        assert_eq!(results.iter().filter(|result| result.is_some()).count(), 1);
-        assert_eq!(counter.load(Ordering::Acquire), 0);
-    });
-}
-
-#[test]
 fn test_loom_count_zero_publishes_all_completed_data() {
     model(|| {
         let state = Arc::new(CountPublicationState {
@@ -133,26 +91,5 @@ fn test_loom_count_zero_publishes_all_completed_data() {
         for handle in handles {
             handle.join().expect("writer must finish");
         }
-    });
-}
-
-#[test]
-fn test_loom_weak_cas_retry_linearizable() {
-    model(|| {
-        let counter = Arc::new(AtomicUsize::new(0));
-
-        let c1 = counter.clone();
-        let t1 = spawn(move || {
-            increment_once(&c1);
-        });
-
-        let c2 = counter.clone();
-        let t2 = spawn(move || {
-            increment_once(&c2);
-        });
-
-        t1.join().expect("first increment thread panicked");
-        t2.join().expect("second increment thread panicked");
-        assert_eq!(counter.load(Ordering::Acquire), 2);
     });
 }

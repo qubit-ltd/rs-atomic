@@ -83,3 +83,6 @@ pub use atomic::Atomic;
 pub use atomic::AtomicCount;
 pub use atomic::AtomicRef;
 pub use atomic::AtomicSignedCount;
+
+#[cfg(test)]
+mod tests;
