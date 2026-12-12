@@ -25,20 +25,22 @@ use crate::atomic::atomic_ops::AtomicOps;
 ///
 /// This type uses carefully selected default memory orderings:
 ///
-/// - **Read operations** (`load`): Use `Acquire` ordering to ensure that all
-///   writes from other threads that happened before a `Release` store are
-///   visible after this load.
+/// - **Read operations** (`load`): Use `Acquire` ordering. This synchronizes
+///   with a `Release` store or its release sequence only when this load
+///   observes that store or sequence; writes sequenced before the release are
+///   then visible after this load.
 ///
-/// - **Write operations** (`store`): Use `Release` ordering to ensure that all
-///   prior writes in this thread are visible to other threads that perform an
-///   `Acquire` load.
+/// - **Write operations** (`store`): Use `Release` ordering to publish prior
+///   writes to an acquire operation only when it observes this store or its
+///   release sequence.
 ///
-/// - **Read-Modify-Write operations** (`swap`, `compare_set`, `fetch_*`): Use
-///   `AcqRel` ordering to combine both `Acquire` and `Release` semantics,
-///   ensuring proper synchronization in both directions.
+/// - **Read-Modify-Write operations** (`swap`, `compare_set`, `fetch_*`): The
+///   acquire read side synchronizes only when it reads from a release operation
+///   or its release sequence. A successful write side publishes prior writes.
 ///
-/// - **CAS failure**: Use `Acquire` ordering on failure to observe the actual
-///   value written by another thread.
+/// - **CAS failure**: Uses `Acquire` ordering for the value actually observed;
+///   it synchronizes only if that value came from a release operation or its
+///   release sequence.
 ///
 /// These orderings provide a balance between performance and correctness
 /// for typical concurrent programming patterns.
@@ -109,14 +111,12 @@ impl AtomicBool {
     ///
     /// # Memory Ordering
     ///
-    /// Uses `Acquire` ordering. This ensures that:
-    /// - All writes from other threads that happened before a `Release` store
-    ///   are visible after this load.
-    /// - Forms a synchronizes-with relationship with `Release` stores.
+    /// Uses `Acquire` ordering. It synchronizes with a release store or its
+    /// release sequence only if this load observes it. In that case:
+    /// - Writes sequenced before that release are visible after this load.
     /// - Prevents reordering of subsequent reads/writes before this load.
     ///
-    /// This is appropriate for reading shared state that may have been
-    /// modified by other threads.
+    /// An acquire load alone does not establish synchronization with every release.
     ///
     /// # Returns
     ///
@@ -142,8 +142,8 @@ impl AtomicBool {
     ///
     /// Uses `Release` ordering. This ensures that:
     /// - All prior writes in this thread are visible to other threads that
-    ///   perform an `Acquire` load.
-    /// - Forms a synchronizes-with relationship with `Acquire` loads.
+    ///   perform an `Acquire` load that observes this store or its release
+    ///   sequence.
     /// - Prevents reordering of prior reads/writes after this store.
     ///
     /// This is appropriate for publishing shared state to other threads.
@@ -171,12 +171,12 @@ impl AtomicBool {
     /// # Memory Ordering
     ///
     /// Uses `AcqRel` ordering. This ensures that:
-    /// - **Acquire**: All writes from other threads that happened before their
-    ///   `Release` operations are visible after this operation.
+    /// - **Acquire read side**: Synchronizes with a release operation or its
+    ///   release sequence only when this RMW reads from it; preceding writes
+    ///   are then visible after this operation.
     /// - **Release**: All prior writes in this thread are visible to other
-    ///   threads that perform subsequent `Acquire` operations.
-    ///
-    /// This provides full synchronization for read-modify-write operations.
+    ///   threads whose acquire operation reads from this successful write or
+    ///   its release sequence.
     ///
     /// # Parameters
     ///
@@ -210,10 +210,12 @@ impl AtomicBool {
     ///
     /// # Memory Ordering
     ///
-    /// - **Success**: Uses `AcqRel` ordering to ensure full synchronization
-    ///   when the exchange succeeds.
-    /// - **Failure**: Uses `Acquire` ordering to observe the actual value
-    ///   written by another thread.
+    /// - **Success**: The acquire read side synchronizes only if it reads from
+    ///   a release operation or its release sequence; the successful write
+    ///   side publishes prior writes.
+    /// - **Failure**: Uses `Acquire` ordering for the value actually observed.
+    ///   It synchronizes only if that value came from a release operation or
+    ///   its release sequence.
     ///
     /// This pattern is essential for implementing lock-free algorithms where
     /// you need to retry based on the observed value.
@@ -437,8 +439,9 @@ impl AtomicBool {
     ///
     /// # Memory Ordering
     ///
-    /// Uses `AcqRel` ordering. This ensures full synchronization with other
-    /// threads for this read-modify-write operation.
+    /// Uses `AcqRel` ordering. The acquire read side synchronizes only when it
+    /// reads from a release operation or its release sequence; the successful
+    /// write side publishes prior writes.
     ///
     /// # Returns
     ///
@@ -465,9 +468,10 @@ impl AtomicBool {
     ///
     /// # Memory Ordering
     ///
-    /// Uses `AcqRel` ordering. This ensures full synchronization with other
-    /// threads for this read-modify-write operation, which is necessary
-    /// because the operation depends on the current value.
+    /// Uses `AcqRel` ordering. The acquire read side synchronizes only when it
+    /// reads from a release operation or its release sequence; the successful
+    /// write side publishes prior writes. This operation depends on the current
+    /// value.
     ///
     /// # Parameters
     ///
@@ -496,9 +500,10 @@ impl AtomicBool {
     ///
     /// # Memory Ordering
     ///
-    /// Uses `AcqRel` ordering. This ensures full synchronization with other
-    /// threads for this read-modify-write operation, which is necessary
-    /// because the operation depends on the current value.
+    /// Uses `AcqRel` ordering. The acquire read side synchronizes only when it
+    /// reads from a release operation or its release sequence; the successful
+    /// write side publishes prior writes. This operation depends on the current
+    /// value.
     ///
     /// # Parameters
     ///
@@ -527,9 +532,10 @@ impl AtomicBool {
     ///
     /// # Memory Ordering
     ///
-    /// Uses `AcqRel` ordering. This ensures full synchronization with other
-    /// threads for this read-modify-write operation, which is necessary
-    /// because the operation depends on the current value.
+    /// Uses `AcqRel` ordering. The acquire read side synchronizes only when it
+    /// reads from a release operation or its release sequence; the successful
+    /// write side publishes prior writes. This operation depends on the current
+    /// value.
     ///
     /// # Parameters
     ///

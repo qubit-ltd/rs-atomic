@@ -6,19 +6,15 @@ This project uses the pinned **`nightly-2026-12-12`** Rust toolchain and the rep
 
 ## Why Nightly?
 
-The `imports_layout` configuration option is an **unstable feature** that requires nightly Rust. This allows us to format imports with each item on its own line:
-
-```rust
-pub use module::{
-    Item1,
-    Item2,
-    Item3,
-};
-```
+The pinned nightly supports the repository's rustfmt options. In
+`.infra/style/rustfmt.toml`, `imports_granularity = "Item"` groups imports at
+item granularity, while `group_imports = "StdExternalCrate"` separates standard,
+external, and crate-local imports. `reorder_imports = true` sorts imports within
+those groups. The repository also pins Rust 2024 editions and a 120-character
+maximum width.
 
 **Official Documentation:**
 - [Rustfmt Configuration Documentation](https://rust.googlesource.com/rustfmt/+/105cbf8ed517d9e42ae1dc837bdc97cc3ff28175/Configurations.md)
-- [GitHub Tracking Issue #5083](https://github.com/rust-lang/rustfmt/issues/5083)
 
 ## How to Format Code
 
@@ -48,8 +44,14 @@ The local style script (`.infra/bin/style-check.sh`) and GitHub Actions workflow
 The formatting configuration is defined in `.infra/style/rustfmt.toml`:
 
 ```toml
-# Format imports with vertical layout (each item on its own line within braces)
-imports_layout = "Vertical"
+edition = "2024"
+style_edition = "2024"
+max_width = 120
+wrap_comments = true
+comment_width = 80
+imports_granularity = "Item"
+group_imports = "StdExternalCrate"
+reorder_imports = true
 ```
 
 The repository script and explicit command above use this file.

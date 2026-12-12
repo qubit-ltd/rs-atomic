@@ -36,12 +36,16 @@ macro_rules! impl_atomic_number {
         ///
         /// This type uses carefully chosen default memory orderings:
         ///
-        /// - **Read operations** (`load`): Use `Acquire` ordering to ensure visibility
-        ///   of writes from other threads.
-        /// - **Write operations** (`store`): Use `Release` ordering to ensure writes
-        ///   are visible to other threads.
-        /// - **Read-Modify-Write** (`swap`, CAS): Use `AcqRel` ordering for both read
-        ///   and write synchronization.
+        /// - **Read operations** (`load`): Use `Acquire` ordering. This
+        ///   synchronizes with a `Release` store or its release sequence only
+        ///   when the load observes that store or sequence.
+        /// - **Write operations** (`store`): Use `Release` ordering to publish
+        ///   prior writes to an acquire operation that observes this store or
+        ///   its release sequence.
+        /// - **Read-Modify-Write** (`swap`, CAS): Use `AcqRel`; the read side
+        ///   synchronizes only when it reads from a release operation or its
+        ///   release sequence, and only a successful write side publishes prior
+        ///   writes. A failed Acquire CAS relates only to its observed value.
         /// - **Counter arithmetic** (`fetch_inc`, `fetch_dec`, `fetch_add`,
         ///   `fetch_sub`): Use `Relaxed` ordering for optimal performance in pure
         ///   counting scenarios where no other data needs synchronization. Use the
@@ -130,11 +134,11 @@ macro_rules! impl_atomic_number {
             ///
             /// # Memory Ordering
             ///
-            /// Uses `Acquire` ordering to ensure that:
-            /// - Subsequent memory operations in the current thread cannot be reordered
-            ///   before this load.
-            /// - If this load observes a value written by a `Release` store, writes
-            ///   sequenced before that store are visible after this load.
+            /// Uses `Acquire` ordering. It synchronizes with a release store or
+            /// its release sequence only when this load observes it; writes
+            /// sequenced before that release are then visible after this load.
+            /// Subsequent memory operations in this thread cannot be reordered
+            /// before this load.
             ///
             /// This is the standard choice for reading shared state that
             /// may have been modified by other threads.
@@ -161,11 +165,9 @@ macro_rules! impl_atomic_number {
             ///
             /// # Memory Ordering
             ///
-            /// Uses `Release` ordering to ensure that:
-            /// - All memory operations before this store in the current thread
-            ///   happen-before the store.
-            /// - When another thread performs an `Acquire` load and sees this value,
-            ///   all writes before this store become visible.
+            /// Uses `Release` ordering to publish prior writes to an acquire
+            /// operation only when it observes this store or its release sequence.
+            /// Prior memory operations in this thread happen-before this store.
             ///
             /// This is the standard choice for publishing data to other
             /// threads.
@@ -193,11 +195,9 @@ macro_rules! impl_atomic_number {
             ///
             /// # Memory Ordering
             ///
-            /// Uses `AcqRel` ordering to ensure that:
-            /// - **Acquire**: Reads the current value and establishes happens-before
-            ///   with prior `Release` operations.
-            /// - **Release**: Writes the new value and makes all prior writes visible
-            ///   to subsequent `Acquire` operations.
+            /// Uses `AcqRel` ordering. The acquire read side synchronizes only
+            /// when it reads from a release operation or its release sequence;
+            /// the successful write side publishes prior writes.
             ///
             /// This is the standard choice for atomic exchange operations
             /// that both read and write.
@@ -234,10 +234,12 @@ macro_rules! impl_atomic_number {
             ///
             /// # Memory Ordering
             ///
-            /// - **Success**: Uses `AcqRel` ordering (both Acquire and Release) to
-            ///   synchronize with other threads.
-            /// - **Failure**: Uses `Acquire` ordering to observe the value returned by
-            ///   the failed CAS and any release it synchronizes with.
+            /// - **Success**: The acquire read side synchronizes only when it
+            ///   reads from a release operation or its release sequence; the
+            ///   successful write side publishes prior writes.
+            /// - **Failure**: Uses `Acquire` ordering for the value actually
+            ///   observed and synchronizes only if it came from a release or its
+            ///   release sequence.
             ///
             /// This is the standard CAS pattern: on success, we need
             /// Release to publish our write; on failure, Acquire can
