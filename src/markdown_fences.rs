@@ -129,9 +129,9 @@ fn is_closing_fence(line: &str, open: &Fence) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::RustSnippet;
     use super::extract_rust_snippets;
     use super::render_rust_doctests;
-    use super::RustSnippet;
 
     #[test]
     fn test_four_backtick_text_ignores_inner_rust_fence() {
