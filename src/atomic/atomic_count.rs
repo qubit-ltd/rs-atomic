@@ -298,6 +298,11 @@ impl AtomicCount {
     /// `usize::MAX`. Rejection performs no write. Under contention the update
     /// retries with each CAS-observed value; the error observation can be
     /// stale by the time this method returns.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_inc(&self) -> Result<usize, usize> {
         self.inner.try_inc_and_get()
     }
@@ -309,6 +314,11 @@ impl AtomicCount {
     /// `Ok(new)` after commit, or `Err(0)` when decrement would underflow.
     /// Rejection performs no write; under contention the CAS loop retries and
     /// an error observation can become stale before return.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_dec(&self) -> Result<usize, usize> {
         self.inner.try_dec_and_get()
     }
@@ -324,6 +334,11 @@ impl AtomicCount {
     ///
     /// `Ok(new)` after commit or `Err(observed)` if checked addition overflows.
     /// Rejection leaves the counter unchanged; contention can cause CAS retries.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_add(&self, delta: usize) -> Result<usize, usize> {
         self.inner.try_add_and_get(delta)
     }
@@ -339,6 +354,11 @@ impl AtomicCount {
     ///
     /// `Ok(new)` after commit or `Err(observed)` if subtraction underflows.
     /// Rejection leaves the counter unchanged; contention can cause CAS retries.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_sub(&self, delta: usize) -> Result<usize, usize> {
         self.inner.try_sub_and_get(delta)
     }
@@ -356,6 +376,11 @@ impl AtomicCount {
     ///
     /// `Ok(new)` if committed, or `Err(observed)` if the increment overflows
     /// or exceeds the limit. Rejection does not write; contention retries.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_inc_up_to(&self, limit: usize) -> Result<usize, usize> {
         self.try_add_up_to(1, limit)
     }
@@ -372,6 +397,11 @@ impl AtomicCount {
     ///
     /// `Ok(new)` if committed, or `Err(observed)` if subtraction underflows or
     /// would cross below the floor. Rejection does not write; contention retries.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_dec_down_to(&self, floor: usize) -> Result<usize, usize> {
         self.try_sub_down_to(1, floor)
     }
@@ -391,6 +421,11 @@ impl AtomicCount {
     /// `Ok(new)` if committed, or `Err(observed)` if it overflows or exceeds
     /// the limit. Failure performs no write. The successful result is derived
     /// from the scalar operation's committed old value without reloading.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_add_up_to(&self, delta: usize, limit: usize) -> Result<usize, usize> {
         self.inner
             .try_fetch_add_up_to(delta, limit)
@@ -412,6 +447,11 @@ impl AtomicCount {
     /// `Ok(new)` if committed, or `Err(observed)` if it underflows or falls
     /// below the floor. Failure performs no write; contention retries. The
     /// successful result is derived from the committed old value without reload.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_sub_down_to(&self, delta: usize, floor: usize) -> Result<usize, usize> {
         self.inner
             .try_fetch_sub_down_to(delta, floor)

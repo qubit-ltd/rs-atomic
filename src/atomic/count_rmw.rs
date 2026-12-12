@@ -127,6 +127,11 @@ macro_rules! impl_count_rmw {
             ///
             /// `Ok(new)` after commit or `Err(observed)` if increment is out of
             /// range. Rejection does not write; contention can cause retries.
+            /// # Errors
+            ///
+            /// Returns the observed value in `Err` when the checked update is
+            /// rejected. Rejection performs no write; retrying occurs only after a
+            /// failed compare-exchange under contention.
             pub fn try_inc(self) -> Result<$ty, $ty> {
                 self.value.try_inc_and_get()
             }
@@ -137,6 +142,11 @@ macro_rules! impl_count_rmw {
             ///
             /// `Ok(new)` after commit or `Err(observed)` if decrement is out of
             /// range. Rejection does not write; contention can cause retries.
+            /// # Errors
+            ///
+            /// Returns the observed value in `Err` when the checked update is
+            /// rejected. Rejection performs no write; retrying occurs only after a
+            /// failed compare-exchange under contention.
             pub fn try_dec(self) -> Result<$ty, $ty> {
                 self.value.try_dec_and_get()
             }
@@ -151,6 +161,11 @@ macro_rules! impl_count_rmw {
             ///
             /// `Ok(new)` after commit or `Err(observed)` if arithmetic is out
             /// of range. Failure leaves storage unchanged; CAS contention retries.
+            /// # Errors
+            ///
+            /// Returns the observed value in `Err` when the checked update is
+            /// rejected. Rejection performs no write; retrying occurs only after a
+            /// failed compare-exchange under contention.
             pub fn try_add(self, delta: $ty) -> Result<$ty, $ty> {
                 self.value.try_add_and_get(delta)
             }
@@ -165,6 +180,11 @@ macro_rules! impl_count_rmw {
             ///
             /// `Ok(new)` after commit or `Err(observed)` if arithmetic is out
             /// of range. Failure leaves storage unchanged; CAS contention retries.
+            /// # Errors
+            ///
+            /// Returns the observed value in `Err` when the checked update is
+            /// rejected. Rejection performs no write; retrying occurs only after a
+            /// failed compare-exchange under contention.
             pub fn try_sub(self, delta: $ty) -> Result<$ty, $ty> {
                 self.value.try_sub_and_get(delta)
             }
@@ -188,6 +208,11 @@ impl CountRmw<'_, usize> {
     /// # Returns
     ///
     /// `Ok(new)` if committed, otherwise `Err(observed)`.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_inc_up_to(self, limit: usize) -> Result<usize, usize> {
         self.try_add_up_to(1, limit)
     }
@@ -203,6 +228,11 @@ impl CountRmw<'_, usize> {
     /// # Returns
     ///
     /// `Ok(new)` if committed, otherwise `Err(observed)`; rejection does not write.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_dec_down_to(self, floor: usize) -> Result<usize, usize> {
         self.try_sub_down_to(1, floor)
     }
@@ -221,6 +251,11 @@ impl CountRmw<'_, usize> {
     /// # Returns
     ///
     /// `Ok(new)` if committed, or `Err(observed)` on overflow or bound rejection.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_add_up_to(self, delta: usize, limit: usize) -> Result<usize, usize> {
         self.value
             .try_fetch_update(|old| old.checked_add(delta).filter(|&new| new <= limit))
@@ -241,6 +276,11 @@ impl CountRmw<'_, usize> {
     /// # Returns
     ///
     /// `Ok(new)` if committed, or `Err(observed)` on underflow or bound rejection.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_sub_down_to(self, delta: usize, floor: usize) -> Result<usize, usize> {
         self.value
             .try_fetch_update(|old| old.checked_sub(delta).filter(|&new| new >= floor))

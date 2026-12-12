@@ -269,6 +269,11 @@ impl AtomicSignedCount {
     /// `Ok(new)` after commit or `Err(observed)` if increment would overflow.
     /// Rejection leaves storage unchanged. Under contention the operation
     /// retries using each failed CAS's observed value.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_inc(&self) -> Result<isize, isize> {
         self.inner.try_inc_and_get()
     }
@@ -280,6 +285,11 @@ impl AtomicSignedCount {
     /// `Ok(new)` after commit or `Err(observed)` if decrement would underflow.
     /// Rejection leaves storage unchanged; the returned observation may be
     /// stale by the time this method returns.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_dec(&self) -> Result<isize, isize> {
         self.inner.try_dec_and_get()
     }
@@ -295,6 +305,11 @@ impl AtomicSignedCount {
     /// `Ok(new)` if checked addition commits, or `Err(observed)` if it would
     /// overflow or underflow. Rejection does not write; CAS retries may repeat
     /// after contention.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_add(&self, delta: isize) -> Result<isize, isize> {
         self.inner.try_add_and_get(delta)
     }
@@ -310,6 +325,11 @@ impl AtomicSignedCount {
     /// `Ok(new)` if checked subtraction commits, or `Err(observed)` if it would
     /// overflow or underflow. Rejection does not write; CAS retries may repeat
     /// after contention.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write; retrying occurs only after a
+    /// failed compare-exchange under contention.
     pub fn try_sub(&self, delta: isize) -> Result<isize, isize> {
         self.inner.try_sub_and_get(delta)
     }
