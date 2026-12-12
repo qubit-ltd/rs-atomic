@@ -36,9 +36,16 @@ mod atomic_u64;
 mod atomic_u8;
 mod atomic_usize;
 mod atomic_value;
+mod rmw;
+mod rmw_order;
 mod sealed;
 
 pub use atomic::Atomic;
+pub use atomic_integer_value::{AtomicInteger, AtomicUnsignedInteger};
+pub use atomic_number_ops::{AtomicFloat, AtomicNumber};
+pub use atomic_value::AtomicValue;
+pub use rmw::Rmw;
+pub use rmw_order::RmwOrder;
 pub use atomic_count::AtomicCount;
 pub use atomic_ref::AtomicRef;
 pub use atomic_signed_count::AtomicSignedCount;

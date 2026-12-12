@@ -76,6 +76,9 @@ pub mod atomic;
 
 // Re-export the public atomic API.
 pub use atomic::Atomic;
+pub use atomic::{
+    AtomicFloat, AtomicInteger, AtomicNumber, AtomicUnsignedInteger, AtomicValue, Rmw, RmwOrder,
+};
 pub use atomic::AtomicCount;
 pub use atomic::AtomicRef;
 pub use atomic::AtomicSignedCount;
