@@ -112,11 +112,7 @@ fn parse_opening_fence(line: &str) -> Option<Fence> {
         .any(|tag| matches!(*tag, "compile_fail" | "ignore"));
 
     let attributes = if is_rust {
-        tags.iter()
-            .skip(1)
-            .filter(|tag| is_rustdoc_attribute(tag))
-            .map(|tag| (*tag).to_owned())
-            .collect()
+        tags.iter().skip(1).map(|tag| (*tag).to_owned()).collect()
     } else {
         Vec::new()
     };
@@ -127,13 +123,6 @@ fn parse_opening_fence(line: &str) -> Option<Fence> {
         accepted: is_rust && !is_skipped,
         attributes,
     })
-}
-
-fn is_rustdoc_attribute(tag: &str) -> bool {
-    matches!(
-        tag,
-        "no_run" | "should_panic" | "edition2015" | "edition2018" | "edition2021" | "edition2024"
-    )
 }
 
 fn is_closing_fence(line: &str, open: &Fence) -> bool {
@@ -171,6 +160,14 @@ mod tests {
     }
 
     #[test]
+    fn test_compile_fail_and_ignore_are_skipped_with_other_attributes() {
+        let markdown = "```rust,compile_fail,allow_fail\ninvalid();\n```\n```rs,test_harness,ignore\nalso_invalid();\n```";
+
+        assert!(extract_rust_snippets(markdown).is_empty());
+        assert!(render_rust_doctests(markdown).is_empty());
+    }
+
+    #[test]
     fn test_unclosed_rust_fence_is_not_emitted() {
         assert!(extract_rust_snippets("```rust\nlet x = 1;").is_empty());
     }
@@ -183,5 +180,16 @@ mod tests {
         assert!(rendered.contains("```rust,no_run\npanic!(\"compile only\");\n```"));
         assert!(rendered.contains("```rust,should_panic\npanic!(\"expected\");\n```"));
         assert!(rendered.contains("````rust\nlet s = r#\"```\"#;\n````"));
+    }
+
+    #[test]
+    fn test_render_preserves_additional_rustdoc_attributes() {
+        let markdown =
+            "```rust,allow_fail\nassert!(true);\n```\n```rs,test_harness\nassert!(true);\n```";
+
+        let rendered = render_rust_doctests(markdown);
+
+        assert!(rendered.contains("```rust,allow_fail\nassert!(true);\n```"));
+        assert!(rendered.contains("```rust,test_harness\nassert!(true);\n```"));
     }
 }
