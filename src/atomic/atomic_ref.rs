@@ -26,17 +26,21 @@ use arc_swap::Guard;
 /// API does not promise particular atomic instructions or a globally newest
 /// snapshot.
 ///
+/// A compare-set consumes its candidate `Arc` on either result; on failure the
+/// candidate is dropped as the call returns. A displaced value can be destroyed
+/// after the new pointer has been published, so a destructor panic can unwind
+/// after the operation has committed. Update callbacks compute candidates before
+/// CAS; a callback panic leaves that attempt uncommitted, and contention can
+/// invoke the callback again. Returned `Arc`s and guards keep snapshots alive
+/// for their ownership or guard lifetime.
+///
 /// # Implementation Details
 ///
 /// This type is backed by `arc_swap::ArcSwap<T>`, which provides atomic,
 /// memory-safe replacement and loading of `Arc<T>` values without exposing
-/// raw-pointer lifetime hazards. In the currently locked `arc-swap` 1.9.3,
-/// each concurrently callable operation using the default strategy contains
-/// at least one `SeqCst` atomic read-modify-write operation. That is a detail
-/// of this backend version, not an instruction-level guarantee of `AtomicRef`.
-/// The primitive ordering table does not describe these reference operations.
-/// A load returns a coherent snapshot, but does not promise the globally
-/// newest value.
+/// raw-pointer lifetime hazards. The primitive ordering table does not describe
+/// these reference operations. A load returns a coherent snapshot, but does not
+/// promise the globally newest value.
 ///
 /// # Features
 ///
@@ -283,7 +287,9 @@ impl<T> AtomicRef<T> {
     ///
     /// # Returns
     ///
-    /// The old reference.
+    /// The old reference. The replaced value may be destroyed when its final
+    /// owner is released. A destructor panic can unwind after the replacement
+    /// has already committed.
     ///
     /// # Examples
     ///
@@ -320,7 +326,8 @@ impl<T> AtomicRef<T> {
     /// # Errors
     ///
     /// Returns `Err(actual)` with the observed current reference when the
-    /// pointer comparison fails. On failure, `new` is not installed.
+    /// pointer comparison fails. On failure, `new` is not installed and the
+    /// candidate `Arc` is consumed and dropped as this call returns.
     ///
     /// # Note
     ///
@@ -517,13 +524,13 @@ impl<T> AtomicRef<T> {
     ///
     /// let atomic = AtomicRef::new(Arc::new(3));
     /// let old = atomic.try_update(|current| {
-    ///     (**current % 2 == 1).then_some(Arc::new(**current + 1))
+    ///     (**current % 2 == 1).then(|| Arc::new(**current + 1))
     /// });
     /// assert_eq!(*old.unwrap(), 3);
     /// assert_eq!(*atomic.load(), 4);
     /// assert!(atomic
     ///     .try_update(|current| {
-    ///         (**current % 2 == 1).then_some(Arc::new(**current + 1))
+    ///         (**current % 2 == 1).then(|| Arc::new(**current + 1))
     ///     })
     ///     .is_none());
     /// assert_eq!(*atomic.load(), 4);
@@ -574,13 +581,13 @@ impl<T> AtomicRef<T> {
     ///
     /// let atomic = AtomicRef::new(Arc::new(3));
     /// let new = atomic.try_update_and_get(|current| {
-    ///     (**current % 2 == 1).then_some(Arc::new(**current + 1))
+    ///     (**current % 2 == 1).then(|| Arc::new(**current + 1))
     /// });
     /// assert_eq!(*new.unwrap(), 4);
     /// assert_eq!(*atomic.load(), 4);
     /// assert!(atomic
     ///     .try_update_and_get(|current| {
-    ///         (**current % 2 == 1).then_some(Arc::new(**current + 1))
+    ///         (**current % 2 == 1).then(|| Arc::new(**current + 1))
     ///     })
     ///     .is_none());
     /// assert_eq!(*atomic.load(), 4);

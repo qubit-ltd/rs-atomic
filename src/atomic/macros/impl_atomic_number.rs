@@ -1008,9 +1008,9 @@ macro_rules! impl_atomic_number {
             /// use qubit_atomic::Atomic;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(3);")]
-            /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then_some(x + 1)),
+            /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()),
             /// Some(3)); assert_eq!(atomic.load(), 4);
-            /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then_some(x + 1)), None);
+            /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()), None);
             /// assert_eq!(atomic.load(), 4);
             /// ```
             #[must_use]
@@ -1055,12 +1055,12 @@ macro_rules! impl_atomic_number {
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(3);")]
             /// assert_eq!(
-            ///     atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1)),
+            ///     atomic.try_update_and_get(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()),
             ///     Some(4),
             /// );
             /// assert_eq!(atomic.load(), 4);
             /// assert_eq!(
-            ///     atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1)),
+            ///     atomic.try_update_and_get(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()),
             ///     None,
             /// );
             /// assert_eq!(atomic.load(), 4);

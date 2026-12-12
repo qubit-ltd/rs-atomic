@@ -2,7 +2,7 @@
 
 ## Overview
 
-This project uses **nightly Rust's `rustfmt`** for code formatting to support advanced formatting features, specifically the `imports_layout = "Vertical"` option.
+This project uses the pinned **`nightly-2026-12-12`** Rust toolchain and the repository configuration at `.infra/style/rustfmt.toml`.
 
 ## Why Nightly?
 
@@ -22,52 +22,42 @@ pub use module::{
 
 ## How to Format Code
 
-### Option 1: Using the Format Script (Recommended)
+### Format check
 
 ```bash
-./format.sh
+./.infra/bin/style-check.sh
 ```
 
-This script will:
-1. Check if nightly toolchain is installed
-2. Install it automatically if needed
-3. Run `cargo +nightly fmt`
+The script runs the repository style checks. Install the pinned toolchain separately if it is missing.
 
 ### Option 2: Manual Command
 
 ```bash
-# Install nightly toolchain (if not already installed)
-rustup toolchain install nightly
-
-# Format code
-cargo +nightly fmt
+cargo +nightly-2026-12-12 fmt --all -- --check --config-path .infra/style/rustfmt.toml
 ```
 
 ## CI/CD Integration
 
-Both the local CI check script (`.infra/bin/ci-check.sh`) and CircleCI configuration (`.circleci/config.yml`) have been configured to use nightly Rust:
+The local style script (`.infra/bin/style-check.sh`) and GitHub Actions workflow (`.github/workflows/ci.yml`) use the repository defaults in `.infra/tools/defaults.toml`:
 
-- **Local checks**: Run `./.infra/bin/ci-check.sh` before committing (automatically installs nightly if needed)
-- **CircleCI**: Uses `rustlang/rust:nightly` Docker image for all jobs
+- **Local checks**: Run `./.infra/bin/style-check.sh` before committing
+- **GitHub Actions**: See `.github/workflows/ci.yml`
 
 ## Configuration
 
-The formatting configuration is defined in `rustfmt.toml`:
+The formatting configuration is defined in `.infra/style/rustfmt.toml`:
 
 ```toml
 # Format imports with vertical layout (each item on its own line within braces)
 imports_layout = "Vertical"
 ```
 
-This is the **only configuration option** needed to achieve our desired formatting style.
+The repository script and explicit command above use this file.
 
 ## Important Notes
 
-1. **All CI jobs use nightly Rust**: The entire CI pipeline uses nightly Rust toolchain for consistency
-2. **Local development**: Can use either stable or nightly; formatting requires nightly
-3. **Automatic installation**: The `.infra/bin/ci-check.sh` script automatically installs nightly toolchain if needed
-4. **Docker image**: CircleCI uses the official `rustlang/rust:nightly` Docker image
-5. **No manual intervention**: Developers don't need to manually switch toolchains
+1. **Formatting requires the pinned nightly toolchain**.
+2. **Defaults**: `.infra/tools/defaults.toml` records shared tool versions.
 
 ## Troubleshooting
 
@@ -76,7 +66,7 @@ This is the **only configuration option** needed to achieve our desired formatti
 Make sure your code is formatted before committing:
 
 ```bash
-./format.sh
+./.infra/bin/style-check.sh
 ```
 
 ### Nightly toolchain issues
@@ -84,8 +74,7 @@ Make sure your code is formatted before committing:
 Reinstall the nightly toolchain:
 
 ```bash
-rustup toolchain uninstall nightly
-rustup toolchain install nightly --component rustfmt
+rustup toolchain install nightly-2026-12-12 --component rustfmt
 ```
 
 ## References

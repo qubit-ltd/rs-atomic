@@ -2,6 +2,8 @@
 
 本文记录 `qubit-atomic` 的设计决策，不作为 API 参考。具体方法列表、示例和签名以
 rustdoc 与 `README.zh_CN.md` 为准；本文只保留语义边界和设计理由。
+下方关于 `arc-swap` 内存序的后端细节记录的是编写本文时检查的 1.9.3 版本，属于历史
+实现背景，不是当前公共保证。API 契约是引用同步委托给后端默认策略。
 
 ## 目标
 
@@ -66,7 +68,7 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 | `AtomicCount` 操作 | 成功 `AcqRel`，失败 `Acquire` | 计数被视为并发状态信号。 |
 
 本表描述基础值 atomic 与 checked counter。`AtomicRef<T>` 的同步由 `arc-swap`
-默认策略提供，可能使用更强的内存序。锁定的 `arc-swap 1.9.3` 文档说明，默认策略下
+默认策略提供，可能使用更强的内存序。编写本文时检查的 `arc-swap 1.9.3` 文档说明，默认策略下
 每个可并发调用的操作至少包含一个 `SeqCst` 原子读-改-写操作
 （[带版本的上游文档](https://docs.rs/arc-swap/1.9.3/arc_swap/docs/index.html)）。
 这是特定版本的实现信息，不保证未来版本使用精确相同的指令。引用操作返回一致的快照，
@@ -106,9 +108,9 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 方法旨在优化为对应的后端操作。CAS-loop 算术、checked counter 更新与引用操作仍然保留
 其固有的重试、引用计数、回收或分配成本。
 
-`i128` 和 `u128` 特例使用 `portable-atomic`。是否原生 lock-free 取决于目标平台；目标
-缺少合适原子指令时，其 fallback 可能使用锁。调用方不能从 crate API 推导出跨平台的
-lock-free 保证。
+源码因后端无条件编译而要求 8、16、32、64 位整数原子及指针宽度原子；这些能力需按目标
+平台确认。`i128` 和 `u128` 使用 `portable-atomic`，缺少原生 128 位指令时 fallback
+可能使用锁。调用方不能从 crate API 推导出跨平台的 lock-free 保证。
 
 基准应使用 Criterion，把代表性的 wrapper 操作与语义等价的 `std` 或 `arc-swap` 基线
 比较。测量结果只对具体目标与工作负载构成证据，不是可移植的零开销保证。
