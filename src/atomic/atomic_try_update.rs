@@ -22,6 +22,36 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use super::atomic_ops::AtomicOps;
+
+/// Runs a conditional update for any scalar backend using explicit orderings.
+///
+/// Concrete integer adapters below use their backend's native conditional
+/// update operation. Generic scalar APIs use this helper because their value
+/// type may also be boolean or floating point.
+pub(crate) fn try_update_with_ordering<P, F>(
+    primitive: &P,
+    success: Ordering,
+    failure: Ordering,
+    mut f: F,
+) -> Result<P::Value, P::Value>
+where
+    P: AtomicOps,
+    P::Value: Copy,
+    F: FnMut(P::Value) -> Option<P::Value>,
+{
+    let mut current = primitive.load_with_ordering(failure);
+    loop {
+        let Some(next) = f(current) else {
+            return Err(current);
+        };
+        match primitive.compare_exchange_with_ordering(current, next, success, failure) {
+            Ok(previous) => return Ok(previous),
+            Err(observed) => current = observed,
+        }
+    }
+}
+
 use portable_atomic::AtomicI128;
 use portable_atomic::AtomicU128;
 
@@ -57,7 +87,12 @@ pub(crate) trait AtomicTryUpdate<T> {
     ///
     /// Returns `Err(observed)` when `f` rejects the update. The atomic remains
     /// unchanged in that case.
-    fn try_update_with_ordering<F>(&self, set_order: Ordering, fetch_order: Ordering, f: F) -> Result<T, T>
+    fn try_update_with_ordering<F>(
+        &self,
+        set_order: Ordering,
+        fetch_order: Ordering,
+        f: F,
+    ) -> Result<T, T>
     where
         F: FnMut(T) -> Option<T>;
 }
