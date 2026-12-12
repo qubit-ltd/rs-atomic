@@ -101,31 +101,26 @@ fn test_concurrent_cas() {
 // Test concurrent swap operations
 #[test]
 fn test_concurrent_swap() {
+    const WRITES: usize = NUM_THREADS;
     let atomic = Arc::new(Atomic::<i32>::new(0));
     let mut handles = vec![];
-    let sum = Arc::new(StdAtomicUsize::new(0));
 
-    for i in 0..NUM_THREADS {
+    for i in 1..=WRITES {
         let atomic = atomic.clone();
-        let sum = sum.clone();
         let handle = thread::spawn(move || {
-            let old = atomic.swap((i + 1) as i32);
-            sum.fetch_add(old as usize, Ordering::Relaxed);
+            atomic.swap(i as i32)
         });
         handles.push(handle);
     }
 
+    let mut history = Vec::with_capacity(WRITES + 1);
     for handle in handles {
-        handle.join().unwrap();
+        history.push(handle.join().unwrap());
     }
 
-    // The final value should be one of the thread IDs
-    let final_value = atomic.load();
-    assert!(final_value >= 1 && final_value <= NUM_THREADS as i32);
-    assert_eq!(
-        sum.load(Ordering::Relaxed),
-        (NUM_THREADS * (NUM_THREADS + 1) / 2) - final_value as usize,
-    );
+    history.push(atomic.load());
+    history.sort_unstable();
+    assert_eq!(history, (0..=WRITES as i32).collect::<Vec<_>>());
 }
 
 // Test concurrent boolean flag operations
