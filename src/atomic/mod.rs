@@ -32,6 +32,7 @@ mod atomic_number_ops;
 mod atomic_ops;
 mod atomic_ref;
 mod atomic_signed_count;
+mod atomic_try_update;
 mod atomic_u128;
 mod atomic_u16;
 mod atomic_u32;
