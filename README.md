@@ -277,7 +277,7 @@ fn main() {
     let accepted_new = atomic.try_update_and_get(|x| (x < 100).then(|| x.checked_add(5)).flatten());
     assert_eq!(accepted_new, Some(30));
     assert_eq!(atomic.load(), 30);
-    let rejected = atomic.try_update_and_get(|x| (x < 100).then(|| x.checked_add(5)).flatten());
+    let rejected = atomic.try_update_and_get(|x| (x < 30).then(|| x.checked_add(5)).flatten());
     assert_eq!(rejected, None);
     assert_eq!(atomic.load(), 30);
     let maximum = Atomic::<i32>::new(i32::MAX);
