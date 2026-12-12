@@ -1,9 +1,17 @@
+// =============================================================================
+//    Copyright (c) 2025 - 2026 Haixing Hu.
+//
+//    SPDX-License-Identifier: Apache-2.0
+//
+//    Licensed under the Apache License, Version 2.0.
+// =============================================================================
+
 use qubit_atomic::AtomicSignedCount;
 use std::sync::Arc;
 use std::thread;
 
 #[test]
-fn constructors_traits_and_sign_checks() {
+fn test_constructors_traits_and_sign_checks() {
     const VALUE: AtomicSignedCount = AtomicSignedCount::new(-2);
     const ZERO: AtomicSignedCount = AtomicSignedCount::zero();
     assert!(VALUE.is_negative());
@@ -18,7 +26,7 @@ fn constructors_traits_and_sign_checks() {
 }
 
 #[test]
-fn checked_arithmetic_accepts_negative_delta_and_reports_observation() {
+fn test_checked_arithmetic_accepts_negative_delta_and_reports_observation() {
     let c = AtomicSignedCount::new(3);
     assert_eq!(c.add(-5), -2);
     assert_eq!(c.try_sub(-3), Ok(1));
@@ -34,7 +42,7 @@ fn checked_arithmetic_accepts_negative_delta_and_reports_observation() {
 }
 
 #[test]
-fn panicking_boundaries_leave_value_unchanged() {
+fn test_panicking_boundaries_leave_value_unchanged() {
     for (start, run) in [(isize::MAX, 0usize), (isize::MIN, 1usize)] {
         let c = AtomicSignedCount::new(start);
         let result = std::panic::catch_unwind(|| if run == 0 { c.inc() } else { c.dec() });
@@ -44,7 +52,7 @@ fn panicking_boundaries_leave_value_unchanged() {
 }
 
 #[test]
-fn concurrent_additions_are_all_committed() {
+fn test_concurrent_additions_are_all_committed() {
     let count = Arc::new(AtomicSignedCount::zero());
     let threads: Vec<_> = (0..4)
         .map(|_| {
@@ -60,4 +68,35 @@ fn concurrent_additions_are_all_committed() {
         handle.join().unwrap();
     }
     assert_eq!(count.load(), 2_000);
+}
+
+#[test]
+fn test_concurrent_signed_add_sub_contention_returns_to_zero() {
+    const THREADS: usize = 8;
+    const ITERATIONS: usize = 1_000;
+    let count = Arc::new(AtomicSignedCount::zero());
+    let mut workers = Vec::new();
+
+    for _ in 0..THREADS {
+        let count = Arc::clone(&count);
+        workers.push(thread::spawn(move || {
+            for _ in 0..ITERATIONS {
+                count.add(1);
+            }
+        }));
+    }
+    for _ in 0..THREADS {
+        let count = Arc::clone(&count);
+        workers.push(thread::spawn(move || {
+            for _ in 0..ITERATIONS {
+                count.sub(1);
+            }
+        }));
+    }
+    for worker in workers {
+        worker
+            .join()
+            .expect("signed contention worker should finish");
+    }
+    assert_eq!(count.load(), 0);
 }

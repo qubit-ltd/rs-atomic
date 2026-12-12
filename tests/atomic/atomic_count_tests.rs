@@ -1,9 +1,17 @@
+// =============================================================================
+//    Copyright (c) 2025 - 2026 Haixing Hu.
+//
+//    SPDX-License-Identifier: Apache-2.0
+//
+//    Licensed under the Apache License, Version 2.0.
+// =============================================================================
+
 use qubit_atomic::{AtomicCount, AtomicSignedCount};
 use std::sync::Arc;
 use std::thread;
 
 #[test]
-fn constructors_traits_and_load_orders() {
+fn test_constructors_traits_and_load_orders() {
     const VALUE: AtomicCount = AtomicCount::new(2);
     const ZERO: AtomicCount = AtomicCount::zero();
     assert_eq!(VALUE.load(), 2);
@@ -14,7 +22,7 @@ fn constructors_traits_and_load_orders() {
 }
 
 #[test]
-fn checked_and_bounded_operations_return_new_or_observed_value() {
+fn test_checked_and_bounded_operations_return_new_or_observed_value() {
     let c = AtomicCount::new(6);
     assert_eq!(c.try_add_up_to(4, 10), Ok(10));
     assert_eq!(c.relaxed().try_inc_up_to(10), Err(10));
@@ -26,7 +34,7 @@ fn checked_and_bounded_operations_return_new_or_observed_value() {
 }
 
 #[test]
-fn panicking_overflow_does_not_write() {
+fn test_panicking_overflow_does_not_write() {
     let c = AtomicCount::new(usize::MAX);
     assert!(std::panic::catch_unwind(|| c.inc()).is_err());
     assert_eq!(c.load(), usize::MAX);
@@ -36,7 +44,7 @@ fn panicking_overflow_does_not_write() {
 }
 
 #[test]
-fn exactly_one_concurrent_decrement_observes_transition_to_zero() {
+fn test_exactly_one_concurrent_decrement_observes_transition_to_zero() {
     let count = Arc::new(AtomicCount::new(1));
     let workers: Vec<_> = (0..8)
         .map(|_| {
@@ -52,7 +60,7 @@ fn exactly_one_concurrent_decrement_observes_transition_to_zero() {
 }
 
 #[test]
-fn drop_path_handles_failed_decrement_without_panicking() {
+fn test_drop_path_handles_failed_decrement_without_panicking() {
     struct Guard<'a>(&'a AtomicCount);
     impl Drop for Guard<'_> {
         fn drop(&mut self) {
@@ -66,12 +74,12 @@ fn drop_path_handles_failed_decrement_without_panicking() {
 }
 
 #[test]
-fn signed_counter_can_decrement_below_zero() {
+fn test_signed_counter_can_decrement_below_zero() {
     assert_eq!(AtomicSignedCount::zero().try_dec(), Ok(-1));
 }
 
 #[test]
-fn dynamic_threshold_is_sampled_for_each_bounded_update() {
+fn test_dynamic_threshold_is_sampled_for_each_bounded_update() {
     let limit = std::sync::atomic::AtomicUsize::new(8);
     let count = AtomicCount::new(7);
     let sampled = limit.load(std::sync::atomic::Ordering::Acquire);
@@ -80,4 +88,39 @@ fn dynamic_threshold_is_sampled_for_each_bounded_update() {
     let sampled = limit.load(std::sync::atomic::Ordering::Acquire);
     assert_eq!(count.try_inc_up_to(sampled), Err(8));
     assert_eq!(count.try_dec_down_to(0), Ok(7));
+}
+
+#[test]
+fn test_concurrent_increment_and_decrement_stress_preserves_total() {
+    const THREADS: usize = 8;
+    const ITERATIONS: usize = 1_000;
+    let count = Arc::new(AtomicCount::zero());
+    let mut workers = Vec::new();
+
+    for _ in 0..THREADS {
+        let count = Arc::clone(&count);
+        workers.push(thread::spawn(move || {
+            for _ in 0..ITERATIONS {
+                count.inc();
+            }
+        }));
+    }
+    for worker in workers {
+        worker.join().expect("increment worker should finish");
+    }
+    assert_eq!(count.load(), THREADS * ITERATIONS);
+
+    let mut workers = Vec::new();
+    for _ in 0..THREADS {
+        let count = Arc::clone(&count);
+        workers.push(thread::spawn(move || {
+            for _ in 0..ITERATIONS {
+                count.dec();
+            }
+        }));
+    }
+    for worker in workers {
+        worker.join().expect("decrement worker should finish");
+    }
+    assert_eq!(count.load(), 0);
 }
