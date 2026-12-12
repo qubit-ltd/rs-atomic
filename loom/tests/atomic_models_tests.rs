@@ -14,9 +14,11 @@
 //! internals, other atomic types, or unbounded executions. The zero-publication
 //! model uses at most 100 branch steps and two preemptions.
 
-use loom::model::{Builder, model};
+use loom::model::Builder;
+use loom::model::model;
 use loom::sync::Arc;
-use loom::sync::atomic::{AtomicUsize, Ordering};
+use loom::sync::atomic::AtomicUsize;
+use loom::sync::atomic::Ordering;
 use loom::thread;
 
 fn add_bounded(value: &AtomicUsize, delta: usize, limit: usize) -> Result<usize, usize> {
@@ -102,10 +104,7 @@ fn test_reference_zero_publishes_two_completed_writes() {
             assert_eq!(observed_data[1].load(Ordering::Relaxed), 1);
         });
         observer.join().unwrap();
-        let results = [
-            workers.remove(0).join().unwrap(),
-            workers.remove(0).join().unwrap(),
-        ];
+        let results = [workers.remove(0).join().unwrap(), workers.remove(0).join().unwrap()];
         assert!(results.contains(&Ok(1)));
         assert!(results.contains(&Ok(2)));
         assert_eq!(counter.load(Ordering::Acquire), 0);

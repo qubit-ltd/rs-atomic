@@ -37,7 +37,7 @@ pub trait AtomicNumberOps: AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The value to add.
+    /// * `delta` - The increment to add.
     ///
     /// # Returns
     ///
@@ -53,7 +53,7 @@ pub trait AtomicNumberOps: AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The value to subtract.
+    /// * `delta` - The decrement to subtract.
     ///
     /// # Returns
     ///
@@ -96,33 +96,3 @@ pub trait AtomicNumberOps: AtomicOps {
     #[must_use]
     fn fetch_div(&self, divisor: Self::Value) -> Self::Value;
 }
-
-/// Public capability shared by integer and floating point scalar values.
-pub trait AtomicNumber: super::atomic_value::AtomicValue
-where
-    Self::Primitive: AtomicNumberOps<Value = Self>,
-{}
-
-impl AtomicNumber for f32 {}
-impl AtomicNumber for f64 {}
-impl AtomicNumber for i8 {}
-impl AtomicNumber for i16 {}
-impl AtomicNumber for i32 {}
-impl AtomicNumber for i64 {}
-impl AtomicNumber for i128 {}
-impl AtomicNumber for isize {}
-impl AtomicNumber for u8 {}
-impl AtomicNumber for u16 {}
-impl AtomicNumber for u32 {}
-impl AtomicNumber for u64 {}
-impl AtomicNumber for u128 {}
-impl AtomicNumber for usize {}
-
-/// Public capability implemented by the supported floating point values.
-pub trait AtomicFloat: AtomicNumber
-where
-    Self::Primitive: AtomicNumberOps<Value = Self>,
-{}
-
-impl AtomicFloat for f32 {}
-impl AtomicFloat for f64 {}

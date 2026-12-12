@@ -10,6 +10,7 @@
 mod macros;
 mod support;
 
+mod arc_migration_tests;
 mod atomic_bool_tests;
 mod atomic_const_new_tests;
 mod atomic_count_tests;

@@ -16,12 +16,12 @@ use super::rmw_order::RmwOrder;
 
 /// An atomic signed counter for values that may cross zero.
 ///
-/// Checked updates use AcqRel ordering by default. A failed weak compare-exchange,
-/// including a spurious failure, may retry the update; contention can also cause
-/// retries. Each success returns the value committed by that operation;
-/// a rejected update returns its observed value without writing. Batch bounds are
-/// intentionally unavailable because signed deltas could reverse direction and
-/// defeat a one-sided limit.
+/// Checked updates use AcqRel ordering by default. A failed weak
+/// compare-exchange, including a spurious failure, may retry the update;
+/// contention can also cause retries. Each success returns the value committed
+/// by that operation; a rejected update returns its observed value without
+/// writing. Batch bounds are intentionally unavailable because signed deltas
+/// could reverse direction and defeat a one-sided limit.
 ///
 /// # Examples
 ///
@@ -55,7 +55,7 @@ impl AtomicSignedCount {
     ///
     /// # Parameters
     ///
-    /// * `value` - Initial signed count.
+    /// * `value` - The candidate value supplied to the atomic operation.
     ///
     /// # Returns
     ///
@@ -67,7 +67,7 @@ impl AtomicSignedCount {
     /// use qubit_atomic::AtomicSignedCount;
     /// assert_eq!(AtomicSignedCount::new(-3).load(), -3);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub const fn new(value: isize) -> Self {
         Self {
             inner: Atomic::<isize>::const_new(value),
@@ -79,19 +79,20 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// A zero-valued signed counter.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub const fn zero() -> Self {
         Self::new(0)
     }
 
     /// Loads one snapshot using Acquire ordering.
     ///
-    /// Another thread may update the counter immediately after this observation.
+    /// Another thread may update the counter immediately after this
+    /// observation.
     ///
     /// # Returns
     ///
     /// The value observed by the load.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn load(&self) -> isize {
         self.inner.load()
     }
@@ -101,19 +102,20 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// The value observed by the load.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn load_relaxed(&self) -> isize {
         self.inner.load_relaxed()
     }
 
     /// Loads one snapshot using SeqCst ordering.
     ///
-    /// SeqCst ordering does not make operations on multiple atomics transactional.
+    /// SeqCst ordering does not make operations on multiple atomics
+    /// transactional.
     ///
     /// # Returns
     ///
     /// The value observed by the load.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn load_seq_cst(&self) -> isize {
         self.inner.load_seq_cst()
     }
@@ -123,7 +125,7 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `true` if the observed value is zero; otherwise `false`.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn is_zero(&self) -> bool {
         self.load() == 0
     }
@@ -133,7 +135,7 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `true` if the observed value is greater than zero; otherwise `false`.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn is_positive(&self) -> bool {
         self.load() > 0
     }
@@ -143,7 +145,7 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `true` if the observed value is less than zero; otherwise `false`.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn is_negative(&self) -> bool {
         self.load() < 0
     }
@@ -156,12 +158,13 @@ impl AtomicSignedCount {
     ///
     /// # Parameters
     ///
-    /// * `order` - RMW ordering policy for operations through the view.
+    /// * `order` - The selected RmwOrder, which determines success and failure
+    ///   orderings.
     ///
     /// # Returns
     ///
     /// A copyable view borrowing this counter.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn rmw(&self, order: RmwOrder) -> CountRmw<'_, isize> {
         CountRmw::new(self.inner.rmw(order))
     }
@@ -173,7 +176,7 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// A Relaxed view borrowing this counter.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn relaxed(&self) -> CountRmw<'_, isize> {
         self.rmw(RmwOrder::Relaxed)
     }
@@ -185,7 +188,7 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// A SeqCst view borrowing this counter.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn seq_cst(&self) -> CountRmw<'_, isize> {
         self.rmw(RmwOrder::SeqCst)
     }
@@ -193,8 +196,8 @@ impl AtomicSignedCount {
     /// Increments by one and returns the committed value.
     ///
     /// Checked addition occurs before commit. Any failed weak CAS, including a
-    /// spurious failure, may retry the update; contention can also cause retries.
-    /// Overflow causes a panic without writing.
+    /// spurious failure, may retry the update; contention can also cause
+    /// retries. Overflow causes a panic without writing.
     ///
     /// # Returns
     ///
@@ -211,8 +214,8 @@ impl AtomicSignedCount {
     /// Decrements by one and returns the committed value.
     ///
     /// Signed counters may pass through zero into negative values. The update
-    /// may retry after any weak-CAS failure, including a spurious failure; contention
-    /// can also cause retries. Underflow does not write.
+    /// may retry after any weak-CAS failure, including a spurious failure;
+    /// contention can also cause retries. Underflow does not write.
     ///
     /// # Returns
     ///
@@ -230,7 +233,7 @@ impl AtomicSignedCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - Signed amount to add; negative values are supported.
+    /// * `delta` - The increment to add.
     ///
     /// # Returns
     ///
@@ -239,8 +242,8 @@ impl AtomicSignedCount {
     /// # Panics
     ///
     /// Panics if the result is outside the `isize` range. The failed operation
-    /// performs no write. Any failed weak CAS, including a spurious failure, may
-    /// retry the update; contention can also cause retries.
+    /// performs no write. Any failed weak CAS, including a spurious failure,
+    /// may retry the update; contention can also cause retries.
     pub fn add(&self, delta: isize) -> isize {
         self.try_add(delta)
             .unwrap_or_else(|v| panic!("atomic signed counter addition out of range at {v}"))
@@ -252,7 +255,7 @@ impl AtomicSignedCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - Signed amount to subtract.
+    /// * `delta` - The decrement to subtract.
     ///
     /// # Returns
     ///
@@ -261,8 +264,8 @@ impl AtomicSignedCount {
     /// # Panics
     ///
     /// Panics if the result is outside the `isize` range. The failed operation
-    /// performs no write. Any failed weak CAS, including a spurious failure, may
-    /// retry the update; contention can also cause retries.
+    /// performs no write. Any failed weak CAS, including a spurious failure,
+    /// may retry the update; contention can also cause retries.
     pub fn sub(&self, delta: isize) -> isize {
         self.try_sub(delta)
             .unwrap_or_else(|v| panic!("atomic signed counter subtraction out of range at {v}"))
@@ -273,9 +276,9 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `Ok(new)` after commit or `Err(observed)` if increment would overflow.
-    /// Rejection leaves storage unchanged. Any failed weak CAS, including a spurious
-    /// failure, may retry using the observed value; contention can also cause retries.
-    /// # Errors
+    /// Rejection leaves storage unchanged. Any failed weak CAS, including a
+    /// spurious failure, may retry using the observed value; contention can
+    /// also cause retries. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -306,14 +309,14 @@ impl AtomicSignedCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - Signed amount to add, including negative values.
+    /// * `delta` - The increment to add.
     ///
     /// # Returns
     ///
     /// `Ok(new)` if checked addition commits, or `Err(observed)` if it would
     /// overflow or underflow. Rejection does not write. Any weak-CAS failure,
-    /// including spurious failure, may retry; contention can also cause retries.
-    /// # Errors
+    /// including spurious failure, may retry; contention can also cause
+    /// retries. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -327,14 +330,14 @@ impl AtomicSignedCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - Signed amount to subtract; a negative value increases count.
+    /// * `delta` - The decrement to subtract.
     ///
     /// # Returns
     ///
     /// `Ok(new)` if checked subtraction commits, or `Err(observed)` if it would
     /// overflow or underflow. Rejection does not write. Any weak-CAS failure,
-    /// including spurious failure, may retry; contention can also cause retries.
-    /// # Errors
+    /// including spurious failure, may retry; contention can also cause
+    /// retries. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -357,7 +360,7 @@ impl From<isize> for AtomicSignedCount {
     ///
     /// # Parameters
     ///
-    /// * `value` - Initial signed count.
+    /// * `value` - The candidate value supplied to the atomic operation.
     ///
     /// # Returns
     ///
@@ -369,6 +372,10 @@ impl From<isize> for AtomicSignedCount {
 
 impl fmt::Debug for AtomicSignedCount {
     /// Formats one Acquire snapshot with the counter type name.
+    ///
+    /// # Parameters
+    ///
+    /// * `f` - The formatter that receives this value’s representation.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AtomicSignedCount")
             .field("value", &self.load())
@@ -378,6 +385,10 @@ impl fmt::Debug for AtomicSignedCount {
 
 impl fmt::Display for AtomicSignedCount {
     /// Formats one Acquire snapshot as a decimal integer.
+    ///
+    /// # Parameters
+    ///
+    /// * `f` - The formatter that receives this value’s representation.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.load())
     }

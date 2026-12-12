@@ -50,7 +50,6 @@ use super::rmw_order::RmwOrder;
 ///         }
 ///     }
 /// }
-///
 /// let active = AtomicCount::new(1);
 /// let _permit = Permit(&active);
 /// ```
@@ -68,7 +67,7 @@ impl AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `value` - The initial non-negative count.
+    /// * `value` - The candidate value supplied to the atomic operation.
     ///
     /// # Returns
     ///
@@ -81,7 +80,7 @@ impl AtomicCount {
     /// let count = AtomicCount::new(3);
     /// assert_eq!(count.load(), 3);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub const fn new(value: usize) -> Self {
         Self {
             inner: Atomic::<usize>::const_new(value),
@@ -103,7 +102,7 @@ impl AtomicCount {
     /// use qubit_atomic::AtomicCount;
     /// assert!(AtomicCount::zero().is_zero());
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub const fn zero() -> Self {
         Self::new(0)
     }
@@ -116,7 +115,7 @@ impl AtomicCount {
     /// # Returns
     ///
     /// The value observed by this load.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn load(&self) -> usize {
         self.inner.load()
     }
@@ -128,7 +127,7 @@ impl AtomicCount {
     /// # Returns
     ///
     /// The value observed by this load.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn load_relaxed(&self) -> usize {
         self.inner.load_relaxed()
     }
@@ -141,7 +140,7 @@ impl AtomicCount {
     /// # Returns
     ///
     /// The value observed by this load.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn load_seq_cst(&self) -> usize {
         self.inner.load_seq_cst()
     }
@@ -153,7 +152,7 @@ impl AtomicCount {
     /// # Returns
     ///
     /// `true` if the observed value is zero; otherwise `false`.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn is_zero(&self) -> bool {
         self.load() == 0
     }
@@ -166,7 +165,7 @@ impl AtomicCount {
     /// # Returns
     ///
     /// `true` if the observed value is positive; otherwise `false`.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn is_positive(&self) -> bool {
         self.load() > 0
     }
@@ -174,17 +173,19 @@ impl AtomicCount {
     /// Creates a borrowed mutation view using `order` for its RMW operations.
     ///
     /// The view does not own the counter and cannot load, store, reset, or
-    /// expose its backend. Checked updates use a weak-CAS retry loop. Any failed weak CAS, including a
-    /// spurious failure, may cause another attempt; contention can also cause retries.
+    /// expose its backend. Checked updates use a weak-CAS retry loop. Any
+    /// failed weak CAS, including a spurious failure, may cause another
+    /// attempt; contention can also cause retries.
     ///
     /// # Parameters
     ///
-    /// * `order` - The closed RMW ordering policy for this view.
+    /// * `order` - The selected RmwOrder, which determines success and failure
+    ///   orderings.
     ///
     /// # Returns
     ///
     /// A copyable view borrowing this counter.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn rmw(&self, order: RmwOrder) -> CountRmw<'_, usize> {
         CountRmw::new(self.inner.rmw(order))
     }
@@ -197,7 +198,7 @@ impl AtomicCount {
     /// # Returns
     ///
     /// A view borrowing this counter with Relaxed ordering.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn relaxed(&self) -> CountRmw<'_, usize> {
         self.rmw(RmwOrder::Relaxed)
     }
@@ -210,7 +211,7 @@ impl AtomicCount {
     /// # Returns
     ///
     /// A view borrowing this counter with SeqCst ordering.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn seq_cst(&self) -> CountRmw<'_, usize> {
         self.rmw(RmwOrder::SeqCst)
     }
@@ -218,9 +219,9 @@ impl AtomicCount {
     /// Increments by one and returns the value committed by this operation.
     ///
     /// The checked update uses weak compare-exchange; any failure, including a
-    /// spurious failure, may restart the attempt, and contention can also cause retries. The
-    /// arithmetic is checked before commit, so overflow does not modify the
-    /// counter.
+    /// spurious failure, may restart the attempt, and contention can also cause
+    /// retries. The arithmetic is checked before commit, so overflow does not
+    /// modify the counter.
     ///
     /// # Returns
     ///
@@ -238,8 +239,9 @@ impl AtomicCount {
     /// Decrements by one and returns the value committed by this operation.
     ///
     /// The returned zero identifies the unique operation that changed one to
-    /// zero for that transition. A failed weak CAS, including a spurious failure, retries against the latest
-    /// observed state; contention can also cause retries.
+    /// zero for that transition. A failed weak CAS, including a spurious
+    /// failure, retries against the latest observed state; contention can also
+    /// cause retries.
     ///
     /// # Returns
     ///
@@ -257,7 +259,7 @@ impl AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The non-negative amount to add; zero is a valid RMW.
+    /// * `delta` - The increment to add.
     ///
     /// # Returns
     ///
@@ -266,7 +268,8 @@ impl AtomicCount {
     /// # Panics
     ///
     /// Panics if addition exceeds `usize::MAX`; no update is committed by this
-    /// call. The checked weak-CAS loop may retry after a spurious failure or contention.
+    /// call. The checked weak-CAS loop may retry after a spurious failure or
+    /// contention.
     pub fn add(&self, delta: usize) -> usize {
         self.try_add(delta)
             .unwrap_or_else(|v| panic!("atomic counter overflow at {v}"))
@@ -276,7 +279,7 @@ impl AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The non-negative amount to subtract; zero is a valid RMW.
+    /// * `delta` - The decrement to subtract.
     ///
     /// # Returns
     ///
@@ -297,10 +300,10 @@ impl AtomicCount {
     /// # Returns
     ///
     /// `Ok(new)` after commit, or `Err(observed)` if the count is already
-    /// `usize::MAX`. Rejection performs no write. After any weak-CAS failure, including a spurious failure, the update may
-    /// retry; contention can also cause retries. The error observation can be
-    /// stale by the time this method returns.
-    /// # Errors
+    /// `usize::MAX`. Rejection performs no write. After any weak-CAS failure,
+    /// including a spurious failure, the update may retry; contention can also
+    /// cause retries. The error observation can be stale by the time this
+    /// method returns. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -315,8 +318,8 @@ impl AtomicCount {
     /// # Returns
     ///
     /// `Ok(new)` after commit, or `Err(0)` when decrement would underflow.
-    /// Rejection performs no write. Weak-CAS failure, including spurious failure,
-    /// or contention can cause another attempt, and
+    /// Rejection performs no write. Weak-CAS failure, including spurious
+    /// failure, or contention can cause another attempt, and
     /// an error observation can become stale before return.
     /// # Errors
     ///
@@ -332,15 +335,14 @@ impl AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The non-negative amount to add; zero still performs an RMW
-    ///   when accepted.
+    /// * `delta` - The increment to add. when accepted.
     ///
     /// # Returns
     ///
     /// `Ok(new)` after commit or `Err(observed)` if checked addition overflows.
     /// Rejection leaves the counter unchanged. The update may retry after any
-    /// weak-CAS failure, including spurious failure; contention can also cause retries.
-    /// # Errors
+    /// weak-CAS failure, including spurious failure; contention can also cause
+    /// retries. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -354,15 +356,14 @@ impl AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The non-negative amount to subtract; zero still performs an
-    ///   RMW when accepted.
+    /// * `delta` - The decrement to subtract. RMW when accepted.
     ///
     /// # Returns
     ///
     /// `Ok(new)` after commit or `Err(observed)` if subtraction underflows.
     /// Rejection leaves the counter unchanged. The update may retry after any
-    /// weak-CAS failure, including spurious failure; contention can also cause retries.
-    /// # Errors
+    /// weak-CAS failure, including spurious failure; contention can also cause
+    /// retries. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -379,14 +380,14 @@ impl AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `limit` - Maximum permitted new count.
+    /// * `limit` - The inclusive maximum value allowed after the update.
     ///
     /// # Returns
     ///
     /// `Ok(new)` if committed, or `Err(observed)` if the increment overflows
-    /// or exceeds the limit. Rejection does not write. Weak-CAS failure, including
-    /// spurious failure, may cause another attempt; contention can also cause retries.
-    /// # Errors
+    /// or exceeds the limit. Rejection does not write. Weak-CAS failure,
+    /// including spurious failure, may cause another attempt; contention can
+    /// also cause retries. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -402,14 +403,14 @@ impl AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `floor` - Minimum permitted new count.
+    /// * `floor` - The inclusive minimum value allowed after the update.
     ///
     /// # Returns
     ///
     /// `Ok(new)` if committed, or `Err(observed)` if subtraction underflows or
     /// would cross below the floor. Rejection does not write. Weak-CAS failure,
-    /// including spurious failure, may cause another attempt; contention can also cause retries.
-    /// # Errors
+    /// including spurious failure, may cause another attempt; contention can
+    /// also cause retries. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -426,8 +427,8 @@ impl AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - Non-negative amount to add.
-    /// * `limit` - Maximum permitted new count, inclusive.
+    /// * `delta` - The increment to add.
+    /// * `limit` - The inclusive maximum value allowed after the update.
     ///
     /// # Returns
     ///
@@ -441,9 +442,7 @@ impl AtomicCount {
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_add_up_to(&self, delta: usize, limit: usize) -> Result<usize, usize> {
-        self.inner
-            .try_fetch_add_up_to(delta, limit)
-            .map(|old| old + delta)
+        self.inner.try_fetch_add_up_to(delta, limit).map(|old| old + delta)
     }
 
     /// Subtracts `delta` only if the checked new value is at least `floor`.
@@ -453,25 +452,23 @@ impl AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `delta` - Non-negative amount to subtract.
-    /// * `floor` - Minimum permitted new count, inclusive.
+    /// * `delta` - The decrement to subtract.
+    /// * `floor` - The inclusive minimum value allowed after the update.
     ///
     /// # Returns
     ///
     /// `Ok(new)` if committed, or `Err(observed)` if it underflows or falls
     /// below the floor. Failure performs no write. Weak-CAS failure, including
-    /// spurious failure, may cause another attempt; contention can also cause retries. The
-    /// successful result is derived from the committed old value without reload.
-    /// # Errors
+    /// spurious failure, may cause another attempt; contention can also cause
+    /// retries. The successful result is derived from the committed old value
+    /// without reload. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_sub_down_to(&self, delta: usize, floor: usize) -> Result<usize, usize> {
-        self.inner
-            .try_fetch_sub_down_to(delta, floor)
-            .map(|old| old - delta)
+        self.inner.try_fetch_sub_down_to(delta, floor).map(|old| old - delta)
     }
 }
 
@@ -487,7 +484,7 @@ impl From<usize> for AtomicCount {
     ///
     /// # Parameters
     ///
-    /// * `value` - Initial count.
+    /// * `value` - The candidate value supplied to the atomic operation.
     ///
     /// # Returns
     ///
@@ -499,15 +496,21 @@ impl From<usize> for AtomicCount {
 
 impl fmt::Debug for AtomicCount {
     /// Formats one Acquire snapshot with the counter type name.
+    ///
+    /// # Parameters
+    ///
+    /// * `f` - The formatter that receives this value’s representation.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AtomicCount")
-            .field("value", &self.load())
-            .finish()
+        f.debug_struct("AtomicCount").field("value", &self.load()).finish()
     }
 }
 
 impl fmt::Display for AtomicCount {
     /// Formats one Acquire snapshot as a decimal integer.
+    ///
+    /// # Parameters
+    ///
+    /// * `f` - The formatter that receives this value’s representation.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.load())
     }

@@ -84,6 +84,11 @@ impl<T> Deref for SnapshotGuard<T> {
 
 impl<T: fmt::Debug> fmt::Debug for SnapshotGuard<T> {
     /// Formats the protected snapshot value.
+    ///
+    /// # Parameters
+    ///
+    /// * `f` - The formatter that receives the protected snapshot's Debug
+    ///   representation.
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&**self, f)

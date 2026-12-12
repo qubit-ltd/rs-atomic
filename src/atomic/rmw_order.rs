@@ -26,6 +26,8 @@ pub enum RmwOrder {
 }
 
 impl RmwOrder {
+    /// Maps this policy to valid success and failure orderings for
+    /// compare-exchange.
     pub(crate) const fn pair(self) -> (Ordering, Ordering) {
         match self {
             Self::Relaxed => (Ordering::Relaxed, Ordering::Relaxed),

@@ -240,7 +240,7 @@ fn test_concurrent_accumulate() {
     for _ in 0..5 {
         let atomic = atomic.clone();
         let handle = thread::spawn(move || {
-            atomic.fetch_accumulate(2, |a, b| a * b);
+            atomic.fetch_update(|a| a * 2);
         });
         handles.push(handle);
     }
@@ -437,4 +437,18 @@ fn test_memory_ordering_visibility() {
     writer.join().unwrap();
     let result = reader.join().unwrap();
     assert_eq!(result, 42);
+}
+
+#[test]
+fn test_competing_batches_preserve_committed_history() {
+    let next = Arc::new(Atomic::new(6_u64));
+    let left = Arc::clone(&next);
+    let right = Arc::clone(&next);
+    let a = thread::spawn(move || left.try_fetch_add_up_to(3, 10));
+    let b = thread::spawn(move || right.try_fetch_add_up_to(3, 10));
+    let mut results = [a.join().unwrap(), b.join().unwrap()];
+    results.sort();
+
+    assert_eq!(results, [Ok(6), Err(9)]);
+    assert_eq!(next.load(), 9);
 }

@@ -6,19 +6,25 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-use qubit_atomic::{AtomicCount, AtomicSignedCount};
 use std::sync::Arc;
 use std::thread;
 
+use qubit_atomic::AtomicCount;
+use qubit_atomic::AtomicSignedCount;
+
 #[test]
 fn test_constructors_traits_and_load_orders() {
+    #[allow(clippy::declare_interior_mutable_const)]
     const VALUE: AtomicCount = AtomicCount::new(2);
+    #[allow(clippy::declare_interior_mutable_const)]
     const ZERO: AtomicCount = AtomicCount::zero();
-    assert_eq!(VALUE.load(), 2);
-    assert_eq!(ZERO.load_relaxed(), 0);
+    let value = VALUE;
+    let zero = ZERO;
+    assert_eq!(value.load(), 2);
+    assert_eq!(zero.load_relaxed(), 0);
     assert_eq!(AtomicCount::default().load_seq_cst(), 0);
     assert_eq!(AtomicCount::from(4).load(), 4);
-    assert_eq!(format!("{} {VALUE:?}", VALUE), "2 AtomicCount { value: 2 }");
+    assert_eq!(format!("{} {value:?}", VALUE), "2 AtomicCount { value: 2 }");
 }
 
 #[test]

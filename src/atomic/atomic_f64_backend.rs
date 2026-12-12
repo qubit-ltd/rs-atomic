@@ -142,15 +142,14 @@ impl AtomicF64Backend {
 
     /// Sets a new value.
     ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to publish into the atomic.
     /// # Memory Ordering
     ///
     /// Uses `Release` ordering on the underlying `AtomicU64`. This ensures
     /// that all prior writes in this thread are visible to other threads
     /// that perform an `Acquire` load.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The new value to set.
     #[inline]
     pub fn store(&self, value: f64) {
         self.inner.store(value.to_bits(), Ordering::Release);
@@ -158,14 +157,14 @@ impl AtomicF64Backend {
 
     /// Swaps the current value with a new value, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `value` - The candidate value to install atomically.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `AcqRel` ordering on the underlying `AtomicU64`. This provides
     /// full synchronization for this read-modify-write operation.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The new value to swap in.
     ///
     /// # Returns
     ///
@@ -185,17 +184,17 @@ impl AtomicF64Backend {
     /// Comparison uses the exact raw bit pattern produced by
     /// [`f64::to_bits`], not [`PartialEq`].
     ///
+    /// # Parameters
+    ///
+    /// * `current` - The expected current value.
+    /// * `new` - The new value to set if current matches.
+    ///
     /// # Memory Ordering
     ///
     /// - **Success**: Uses `AcqRel` ordering on the underlying `AtomicU64` to
     ///   ensure full synchronization when the exchange succeeds.
     /// - **Failure**: Uses `Acquire` ordering to observe the actual value
     ///   written by another thread.
-    ///
-    /// # Parameters
-    ///
-    /// * `current` - The expected current value.
-    /// * `new` - The new value to set if current matches.
     ///
     /// # Returns
     ///
@@ -224,8 +223,9 @@ impl AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected current value.
-    /// * `new` - The new value to set if current matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -254,8 +254,9 @@ impl AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected current value.
-    /// * `new` - The new value to set if current matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -283,8 +284,9 @@ impl AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected current value.
-    /// * `new` - The new value to set if current matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -306,6 +308,10 @@ impl AtomicF64Backend {
 
     /// Atomically adds a value, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `delta` - The value to add.
+    ///
     /// # Memory Ordering
     ///
     /// Delegates to the standard library's `AtomicU64::try_update` using the
@@ -318,10 +324,6 @@ impl AtomicF64Backend {
     ///
     /// May be slow in high-contention scenarios due to the CAS loop.
     /// Consider using atomic integers if performance is critical.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The value to add.
     ///
     /// # Returns
     ///
@@ -344,6 +346,10 @@ impl AtomicF64Backend {
 
     /// Atomically subtracts a value, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `delta` - The value to subtract.
+    ///
     /// # Memory Ordering
     ///
     /// Reuses the standard library's `AtomicU64::try_update` rather than
@@ -352,10 +358,6 @@ impl AtomicF64Backend {
     /// loads with `Acquire`, attempts a weak CAS with `AcqRel`/`Acquire`, and
     /// recomputes the candidate from the newly observed bits after a failed
     /// CAS. Values are converted through their exact bit representations.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The value to subtract.
     ///
     /// # Returns
     ///
@@ -378,15 +380,15 @@ impl AtomicF64Backend {
 
     /// Atomically multiplies by a factor, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `factor` - The factor to multiply by.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `AtomicU64::try_update` with `AcqRel`/`Acquire` orderings through
     /// `fetch_update`. It loads with `Acquire`, attempts a weak CAS, and
     /// retries the closure with newly observed bits after failure.
-    ///
-    /// # Parameters
-    ///
-    /// * `factor` - The factor to multiply by.
     ///
     /// # Returns
     ///
@@ -398,7 +400,7 @@ impl AtomicF64Backend {
     /// use qubit_atomic::Atomic;
     ///
     /// let atomic = Atomic::<f64>::new(10.0);
-    /// let old = atomic.fetch_mul(2.5);
+    /// let old = atomic.fetch_update(|current| current * 2.5);
     /// assert_eq!(old, 10.0);
     /// assert_eq!(atomic.load(), 25.0);
     /// ```
@@ -409,15 +411,15 @@ impl AtomicF64Backend {
 
     /// Atomically divides by a divisor, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `divisor` - The divisor to divide by.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `AtomicU64::try_update` with `AcqRel`/`Acquire` orderings through
     /// `fetch_update`. It loads with `Acquire`, attempts a weak CAS, and
     /// retries the closure with newly observed bits after failure.
-    ///
-    /// # Parameters
-    ///
-    /// * `divisor` - The divisor to divide by.
     ///
     /// # Returns
     ///
@@ -429,7 +431,7 @@ impl AtomicF64Backend {
     /// use qubit_atomic::Atomic;
     ///
     /// let atomic = Atomic::<f64>::new(10.0);
-    /// let old = atomic.fetch_div(2.0);
+    /// let old = atomic.fetch_update(|current| current / 2.0);
     /// assert_eq!(old, 10.0);
     /// assert_eq!(atomic.load(), 5.0);
     /// ```
@@ -455,8 +457,8 @@ impl AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current value and returns the new
-    ///   value.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange. value.
     ///
     /// # Returns
     ///
@@ -491,8 +493,8 @@ impl AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current value and returns the new
-    ///   value.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange. value.
     ///
     /// # Returns
     ///
@@ -533,8 +535,9 @@ impl AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current value and returns the new
-    ///   value, or `None` to leave the value unchanged.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value. value, or `None` to leave the value
+    ///   unchanged.
     ///
     /// # Returns
     ///
@@ -572,8 +575,9 @@ impl AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current value and returns the new
-    ///   value, or `None` to leave the value unchanged.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value. value, or `None` to leave the value
+    ///   unchanged.
     ///
     /// # Returns
     ///
@@ -605,21 +609,61 @@ impl AtomicOps for AtomicF64Backend {
     /// Floating-point value type stored by this atomic backend.
     type Value = f64;
 
+    /// Loads the f64 value using `ordering`.
+    ///
+    /// # Parameters
+    ///
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    ///
+    /// # Returns
+    ///
+    /// The loaded f64 value.
     #[inline]
     fn load_with_ordering(&self, ordering: Ordering) -> f64 {
         f64::from_bits(self.inner.load(ordering))
     }
 
+    /// Stores `value` using `ordering`.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to publish into the atomic.
+    /// * `ordering` - The memory ordering applied to this backend operation.
     #[inline]
     fn store_with_ordering(&self, value: f64, ordering: Ordering) {
         self.inner.store(value.to_bits(), ordering);
     }
 
+    /// Replaces the f64 value using `ordering` and returns its previous value.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The candidate value supplied to the atomic operation.
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    ///
+    /// # Returns
+    ///
+    /// The f64 value replaced by the swap.
     #[inline]
     fn swap_with_ordering(&self, value: f64, ordering: Ordering) -> f64 {
         f64::from_bits(self.inner.swap(value.to_bits(), ordering))
     }
 
+    /// Compares the current f64 bits and conditionally installs `new`.
+    ///
+    /// # Parameters
+    ///
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
+    /// * `success` - The memory ordering used when compare-exchange commits the
+    ///   candidate.
+    /// * `failure` - The valid load ordering used when compare-exchange
+    ///   observes a different value.
+    ///
+    /// # Returns
+    ///
+    /// The previous value on success, or the observed value on failure.
     #[inline]
     fn compare_exchange_with_ordering(
         &self,
@@ -628,7 +672,8 @@ impl AtomicOps for AtomicF64Backend {
         success: Ordering,
         failure: Ordering,
     ) -> Result<f64, f64> {
-        self.inner.compare_exchange(current.to_bits(), new.to_bits(), success, failure)
+        self.inner
+            .compare_exchange(current.to_bits(), new.to_bits(), success, failure)
             .map(f64::from_bits)
             .map_err(f64::from_bits)
     }
@@ -647,7 +692,7 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `value` - The value to store.
+    /// * `value` - The value to publish into the atomic.
     #[inline]
     fn store(&self, value: f64) {
         self.store(value);
@@ -657,7 +702,7 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `value` - The value to store.
+    /// * `value` - The candidate value to install atomically.
     ///
     /// # Returns
     ///
@@ -674,8 +719,9 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value, compared by its raw bits.
-    /// * `new` - The value to store if the comparison succeeds.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -697,8 +743,9 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value, compared by its raw bits.
-    /// * `new` - The value to store if the comparison succeeds.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -718,8 +765,9 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value, compared by its raw bits.
-    /// * `new` - The value to store if the comparison succeeds.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -736,8 +784,9 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value, compared by its raw bits.
-    /// * `new` - The value to store if the comparison succeeds.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -763,8 +812,8 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `f` - A closure that receives the current value and returns a
-    ///   replacement.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange. replacement.
     ///
     /// # Returns
     ///
@@ -788,8 +837,8 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `f` - A closure that receives the current value and returns a
-    ///   replacement.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange. replacement.
     ///
     /// # Returns
     ///
@@ -813,7 +862,8 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `f` - A closure that returns a replacement or `None` to reject it.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value.
     ///
     /// # Returns
     ///
@@ -837,7 +887,8 @@ impl AtomicOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `f` - A closure that returns a replacement or `None` to reject it.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value.
     ///
     /// # Returns
     ///
@@ -857,7 +908,7 @@ impl AtomicNumberOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The value to add.
+    /// * `delta` - The increment to add.
     ///
     /// # Returns
     ///
@@ -871,7 +922,7 @@ impl AtomicNumberOps for AtomicF64Backend {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The value to subtract.
+    /// * `delta` - The decrement to subtract.
     ///
     /// # Returns
     ///

@@ -7,18 +7,17 @@
 // =============================================================================
 //! Uses compare-and-exchange to elect one worker for a one-time action.
 
-use qubit_atomic::Atomic;
 use std::sync::Arc;
 use std::thread;
+
+use qubit_atomic::Atomic;
 
 fn main() {
     let claimed = Arc::new(Atomic::new(false));
     let mut workers = Vec::new();
     for _ in 0..8 {
         let claimed = Arc::clone(&claimed);
-        workers.push(thread::spawn(move || {
-            claimed.compare_exchange(false, true).is_ok()
-        }));
+        workers.push(thread::spawn(move || claimed.compare_exchange(false, true).is_ok()));
     }
     let winners = workers
         .into_iter()

@@ -41,7 +41,7 @@ where
     ///
     /// # Parameters
     ///
-    /// * `value` - The value used to initialize the atomic.
+    /// * `value` - The candidate value supplied to the atomic operation.
     ///
     /// # Examples
     ///
@@ -65,7 +65,7 @@ where
     ///
     /// # Parameters
     ///
-    /// * `f` - The formatter that receives the formatted representation.
+    /// * `f` - The formatter that receives this value’s representation.
     ///
     /// # Examples
     ///
@@ -77,9 +77,7 @@ where
     /// ```
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Atomic")
-            .field("value", &self.load())
-            .finish()
+        f.debug_struct("Atomic").field("value", &self.load()).finish()
     }
 }
 
@@ -92,7 +90,7 @@ where
     ///
     /// # Parameters
     ///
-    /// * `f` - The formatter that receives the displayed value.
+    /// * `f` - The formatter that receives this value’s representation.
     ///
     /// # Examples
     ///

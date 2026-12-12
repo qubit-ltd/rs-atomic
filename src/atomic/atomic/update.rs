@@ -8,11 +8,12 @@
 
 //! Conditional scalar update methods.
 
+use std::sync::atomic::Ordering;
+
 use super::super::atomic_try_update::try_update_with_ordering;
 use super::super::atomic_value::AtomicValue;
 use super::super::rmw::Rmw;
 use super::Atomic;
-use std::sync::atomic::Ordering;
 
 impl<T: AtomicValue> Atomic<T> {
     /// Conditionally updates the value, returning the previous value on
@@ -49,7 +50,7 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// Panics if `f` panics. That attempt performs no update, but writes that
     /// `f` or other threads already performed are not rolled back.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn try_fetch_update<F>(&self, f: F) -> Result<T, T>
     where
         F: FnMut(T) -> Option<T>,
@@ -92,18 +93,15 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// Panics if `f` panics. That attempt performs no update, but writes that
     /// `f` or other threads already performed are not rolled back.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn try_update_and_get<F>(&self, mut f: F) -> Result<T, T>
     where
         F: FnMut(T) -> Option<T>,
     {
         let mut updated = None;
-        let result = try_update_with_ordering(
-            &self.primitive,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-            |current| f(current).inspect(|next| updated = Some(*next)),
-        );
+        let result = try_update_with_ordering(&self.primitive, Ordering::AcqRel, Ordering::Acquire, |current| {
+            f(current).inspect(|next| updated = Some(*next))
+        });
         result.map(|_| updated.expect("accepted update commits its candidate"))
     }
 
@@ -130,8 +128,8 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// # Parameters
     ///
-    /// * `f` - Returns a candidate and associated result, or an error to
-    ///   reject the observed value.
+    /// * `f` - Returns a candidate and associated result, or an error to reject
+    ///   the observed value.
     ///
     /// # Returns
     ///
@@ -154,24 +152,19 @@ impl<T: AtomicValue> Atomic<T> {
         F: FnMut(T) -> Result<(T, R), E>,
     {
         let mut last = None;
-        let _observed = try_update_with_ordering(
-            &self.primitive,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-            |current| {
-                drop(last.take());
-                match f(current) {
-                    Ok((next, result)) => {
-                        last = Some(Ok(result));
-                        Some(next)
-                    }
-                    Err(error) => {
-                        last = Some(Err(error));
-                        None
-                    }
+        let _observed = try_update_with_ordering(&self.primitive, Ordering::AcqRel, Ordering::Acquire, |current| {
+            drop(last.take());
+            match f(current) {
+                Ok((next, result)) => {
+                    last = Some(Ok(result));
+                    Some(next)
                 }
-            },
-        );
+                Err(error) => {
+                    last = Some(Err(error));
+                    None
+                }
+            }
+        });
         last.expect("conditional update invokes the callback before returning")
     }
 }
@@ -193,7 +186,8 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Parameters
     ///
-    /// * `f` - Computes the replacement for each observed value.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange.
     ///
     /// # Returns
     ///
@@ -209,8 +203,7 @@ impl<T: AtomicValue> Rmw<'_, T> {
     {
         let (atomic, order) = self.parts();
         let (success, failure) = order.pair();
-        match try_update_with_ordering(&atomic.primitive, success, failure, |value| Some(f(value)))
-        {
+        match try_update_with_ordering(&atomic.primitive, success, failure, |value| Some(f(value))) {
             Ok(old) => old,
             Err(_) => unreachable!("infallible update always accepts"),
         }
@@ -232,7 +225,8 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Parameters
     ///
-    /// * `f` - Computes the replacement for each observed value.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange.
     ///
     /// # Returns
     ///

@@ -13,23 +13,23 @@ mod macros;
 
 #[allow(clippy::module_inception)]
 mod atomic;
-mod atomic_bool;
+mod atomic_bool_backend;
 mod atomic_count;
-mod count_rmw;
-mod atomic_f32;
-mod atomic_f64;
+mod atomic_f32_backend;
+mod atomic_f64_backend;
+mod atomic_float;
 mod atomic_i128;
 mod atomic_i16;
 mod atomic_i32;
 mod atomic_i64;
 mod atomic_i8;
+mod atomic_integer;
 mod atomic_integer_value;
 mod atomic_isize;
+mod atomic_number;
 mod atomic_number_ops;
 mod atomic_ops;
 mod atomic_ref;
-mod snapshot_guard;
-mod transition;
 mod atomic_signed_count;
 mod atomic_try_update;
 mod atomic_u128;
@@ -37,23 +37,30 @@ mod atomic_u16;
 mod atomic_u32;
 mod atomic_u64;
 mod atomic_u8;
+mod atomic_unsigned_integer;
 mod atomic_usize;
 mod atomic_value;
+mod count_rmw;
 mod rmw;
-mod rmw_order;
+pub(crate) mod rmw_order;
 mod sealed;
+mod snapshot_guard;
+pub(crate) mod transition;
+mod transition_integer;
 
 pub use atomic::Atomic;
-pub use atomic_integer_value::{AtomicInteger, AtomicUnsignedInteger};
-pub use atomic_number_ops::{AtomicFloat, AtomicNumber};
+pub use atomic_count::AtomicCount;
+pub use atomic_float::AtomicFloat;
+pub use atomic_integer::AtomicInteger;
+pub use atomic_number::AtomicNumber;
+pub use atomic_ref::AtomicRef;
+pub use atomic_signed_count::AtomicSignedCount;
+pub use atomic_unsigned_integer::AtomicUnsignedInteger;
 pub use atomic_value::AtomicValue;
+pub use count_rmw::CountRmw;
 pub use rmw::Rmw;
 pub use rmw_order::RmwOrder;
-pub use atomic_count::AtomicCount;
-pub use count_rmw::CountRmw;
-pub use atomic_ref::AtomicRef;
 pub use snapshot_guard::SnapshotGuard;
-pub use atomic_signed_count::AtomicSignedCount;
 
 /// Concrete primitive atomic wrappers for const initialization use cases.
 ///
@@ -62,9 +69,9 @@ pub use atomic_signed_count::AtomicSignedCount;
 /// when they need a `const fn new` constructor.
 pub mod primitive {
 
-    pub use super::atomic_bool::AtomicBool;
-    pub use super::atomic_f32::AtomicF32;
-    pub use super::atomic_f64::AtomicF64;
+    pub use super::atomic_bool_backend::AtomicBool;
+    pub use super::atomic_f32_backend::AtomicF32;
+    pub use super::atomic_f64_backend::AtomicF64;
     pub use super::atomic_i8::AtomicI8;
     pub use super::atomic_i16::AtomicI16;
     pub use super::atomic_i32::AtomicI32;

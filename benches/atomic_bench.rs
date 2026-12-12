@@ -108,7 +108,7 @@ fn benchmark_update_retry(c: &mut Criterion) {
     group.bench_function("qubit_atomic", |b| {
         b.iter(|| {
             black_box(wrapped.try_update_with(|observed| {
-                if observed % 2 == 0 {
+                if observed.is_multiple_of(2) {
                     wrapped.fetch_inc();
                 }
                 Ok::<_, u64>((observed + 1, observed))
@@ -128,7 +128,7 @@ fn benchmark_update_reject(c: &mut Criterion) {
         b.iter(|| black_box(reject_update_std(&standard)));
     });
     group.bench_function("qubit_atomic", |b| {
-        b.iter(|| black_box(wrapped.try_update_with(|observed| Err::<(u64, u64), _>(observed))));
+        b.iter(|| black_box(wrapped.try_update_with(Err::<(u64, u64), _>)));
     });
     group.finish();
 }
@@ -200,7 +200,7 @@ fn checked_increment_std(counter: &AtomicUsize) -> Result<usize, usize> {
 fn update_with_one_retry_std(counter: &AtomicU64) -> Result<u64, u64> {
     let mut observed = counter.load(Ordering::Acquire);
     loop {
-        if observed % 2 == 0 {
+        if observed.is_multiple_of(2) {
             counter.fetch_add(1, Ordering::AcqRel);
         }
         let next = observed + 1;

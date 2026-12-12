@@ -43,12 +43,12 @@
 //! use qubit_atomic::Atomic;
 //!
 //! // Basic usage
-//! let counter = Atomic::new(0);
+//! let counter = Atomic::<u64>::new(0);
 //! counter.fetch_inc();
 //! assert_eq!(counter.load(), 1);
 //!
 //! // Concurrent usage
-//! let counter = Arc::new(Atomic::new(0));
+//! let counter = Arc::new(Atomic::<u64>::new(0));
 //! let mut handles = vec![];
 //!
 //! for _ in 0..10 {
@@ -76,10 +76,17 @@ pub mod atomic;
 
 // Re-export the public atomic API.
 pub use atomic::Atomic;
-pub use atomic::{
-    AtomicFloat, AtomicInteger, AtomicNumber, AtomicUnsignedInteger, AtomicValue, Rmw, RmwOrder,
-};
 pub use atomic::AtomicCount;
+pub use atomic::AtomicFloat;
+pub use atomic::AtomicInteger;
+pub use atomic::AtomicNumber;
 pub use atomic::AtomicRef;
 pub use atomic::AtomicSignedCount;
+pub use atomic::AtomicUnsignedInteger;
+pub use atomic::AtomicValue;
+pub use atomic::Rmw;
+pub use atomic::RmwOrder;
 pub use atomic::SnapshotGuard;
+
+#[cfg(test)]
+mod tests;

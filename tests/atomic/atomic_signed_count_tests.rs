@@ -6,23 +6,25 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-use qubit_atomic::AtomicSignedCount;
 use std::sync::Arc;
 use std::thread;
 
+use qubit_atomic::AtomicSignedCount;
+
 #[test]
 fn test_constructors_traits_and_sign_checks() {
+    #[allow(clippy::declare_interior_mutable_const)]
     const VALUE: AtomicSignedCount = AtomicSignedCount::new(-2);
+    #[allow(clippy::declare_interior_mutable_const)]
     const ZERO: AtomicSignedCount = AtomicSignedCount::zero();
-    assert!(VALUE.is_negative());
+    let value = VALUE;
+    let zero = ZERO;
+    assert!(value.is_negative());
     assert!(AtomicSignedCount::new(1).is_positive());
-    assert!(ZERO.is_zero());
+    assert!(zero.is_zero());
     assert_eq!(AtomicSignedCount::default().load_seq_cst(), 0);
     assert_eq!(AtomicSignedCount::from(-5).load_relaxed(), -5);
-    assert_eq!(
-        format!("{} {VALUE:?}", VALUE),
-        "-2 AtomicSignedCount { value: -2 }"
-    );
+    assert_eq!(format!("{} {value:?}", VALUE), "-2 AtomicSignedCount { value: -2 }");
 }
 
 #[test]
@@ -30,14 +32,8 @@ fn test_checked_arithmetic_accepts_negative_delta_and_reports_observation() {
     let c = AtomicSignedCount::new(3);
     assert_eq!(c.add(-5), -2);
     assert_eq!(c.try_sub(-3), Ok(1));
-    assert_eq!(
-        AtomicSignedCount::new(isize::MAX).try_inc(),
-        Err(isize::MAX)
-    );
-    assert_eq!(
-        AtomicSignedCount::new(isize::MIN).try_dec(),
-        Err(isize::MIN)
-    );
+    assert_eq!(AtomicSignedCount::new(isize::MAX).try_inc(), Err(isize::MAX));
+    assert_eq!(AtomicSignedCount::new(isize::MIN).try_dec(), Err(isize::MIN));
     assert_eq!(c.relaxed().try_add(-4), Ok(-3));
 }
 
@@ -94,9 +90,7 @@ fn test_concurrent_signed_add_sub_contention_returns_to_zero() {
         }));
     }
     for worker in workers {
-        worker
-            .join()
-            .expect("signed contention worker should finish");
+        worker.join().expect("signed contention worker should finish");
     }
     assert_eq!(count.load(), 0);
 }

@@ -20,9 +20,7 @@ fn test_guard_keeps_original_identity() {
     let reference = AtomicRef::from_value(1_u64);
     let guard = reference.load_guard();
     let old = reference.swap(Arc::new(1));
-    let observed = reference
-        .compare_exchange(guard.as_arc(), Arc::new(2))
-        .unwrap_err();
+    let observed = reference.compare_exchange(guard.as_arc(), Arc::new(2)).unwrap_err();
 
     assert!(Arc::ptr_eq(&observed, &reference.load()));
     assert!(Arc::ptr_eq(&old, &guard.into_arc()));
@@ -57,9 +55,7 @@ fn test_compare_exchange_rejects_stale_guard_and_returns_observation() {
     let published = Arc::new(2);
     reference.store(Arc::clone(&published));
 
-    let observed = reference
-        .compare_exchange(guard.as_arc(), Arc::new(3))
-        .unwrap_err();
+    let observed = reference.compare_exchange(guard.as_arc(), Arc::new(3)).unwrap_err();
     assert!(Arc::ptr_eq(&observed, &published));
     assert!(Arc::ptr_eq(&observed, &reference.load()));
 }
@@ -73,9 +69,7 @@ fn test_compare_exchange_accepts_reinstalled_same_allocation() {
     reference.store(Arc::clone(&original));
     let replacement = Arc::new(3);
 
-    let previous = reference
-        .compare_exchange(&snapshot, Arc::clone(&replacement))
-        .unwrap();
+    let previous = reference.compare_exchange(&snapshot, Arc::clone(&replacement)).unwrap();
     assert!(Arc::ptr_eq(&previous, &original));
     assert!(Arc::ptr_eq(&reference.load(), &replacement));
 }
@@ -131,8 +125,7 @@ fn test_try_fetch_update_returns_observed_value_when_rejected() {
 #[test]
 fn test_try_update_with_returns_result_or_custom_error() {
     let reference = AtomicRef::from_value(10);
-    let result = reference
-        .try_update_with(|current| Ok::<_, &'static str>((Arc::new(**current + 5), "committed")));
+    let result = reference.try_update_with(|current| Ok::<_, &'static str>((Arc::new(**current + 5), "committed")));
     assert_eq!(result, Ok("committed"));
     assert_eq!(*reference.load(), 15);
 
@@ -187,14 +180,8 @@ fn test_none_snapshot_uses_stored_allocation_identity() {
     let reference = AtomicRef::new(Arc::new(None::<u8>));
     let guard = reference.load_guard();
     let unrelated = Arc::new(None::<u8>);
-    let observed = reference
-        .compare_exchange(&unrelated, Arc::new(Some(1)))
-        .unwrap_err();
+    let observed = reference.compare_exchange(&unrelated, Arc::new(Some(1))).unwrap_err();
 
     assert!(Arc::ptr_eq(&observed, guard.as_arc()));
-    assert!(
-        reference
-            .compare_exchange(guard.as_arc(), Arc::new(Some(2)))
-            .is_ok()
-    );
+    assert!(reference.compare_exchange(guard.as_arc(), Arc::new(Some(2))).is_ok());
 }

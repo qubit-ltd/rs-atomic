@@ -7,8 +7,9 @@
 // =============================================================================
 //! Publishes immutable configuration snapshots and handles identity conflicts.
 
-use qubit_atomic::AtomicRef;
 use std::sync::Arc;
+
+use qubit_atomic::AtomicRef;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Config {

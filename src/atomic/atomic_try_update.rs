@@ -109,7 +109,8 @@ pub(crate) trait AtomicTryUpdate<T> {
     ///
     /// * `set_order` - Memory ordering used when the update succeeds.
     /// * `fetch_order` - Memory ordering used when reading or retrying.
-    /// * `f` - Computes a replacement value, or rejects the update with `None`.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value.
     ///
     /// # Returns
     ///
@@ -120,12 +121,7 @@ pub(crate) trait AtomicTryUpdate<T> {
     ///
     /// Returns `Err(observed)` when `f` rejects the update. The atomic remains
     /// unchanged in that case.
-    fn try_update_with_ordering<F>(
-        &self,
-        set_order: Ordering,
-        fetch_order: Ordering,
-        f: F,
-    ) -> Result<T, T>
+    fn try_update_with_ordering<F>(&self, set_order: Ordering, fetch_order: Ordering, f: F) -> Result<T, T>
     where
         F: FnMut(T) -> Option<T>;
 }

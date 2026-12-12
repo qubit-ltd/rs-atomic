@@ -259,9 +259,7 @@ fn test_nan_payload_storage_and_strong_cas() {
     assert_eq!(atomic.load().to_bits(), b.to_bits());
     assert_eq!(atomic.swap(a).to_bits(), b.to_bits());
     assert_eq!(atomic.load().to_bits(), a.to_bits());
-    let actual = atomic
-        .compare_set(b, 1.0)
-        .expect_err("different NaN payload must fail");
+    let actual = atomic.compare_set(b, 1.0).expect_err("different NaN payload must fail");
     assert_eq!(actual.to_bits(), a.to_bits());
     assert_eq!(atomic.load().to_bits(), a.to_bits());
     assert!(atomic.compare_set(a, b).is_ok());
@@ -326,7 +324,7 @@ fn test_nan_functional_updates_and_rejection() {
     assert_eq!(atomic.load(), 2.0);
     atomic.store(a);
     let old = atomic
-        .try_update(|current| {
+        .try_fetch_update(|current| {
             assert_eq!(current.to_bits(), a.to_bits());
             Some(3.0)
         })
@@ -345,11 +343,11 @@ fn test_nan_functional_updates_and_rejection() {
     atomic.store(a);
     assert!(
         atomic
-            .try_update(|current| {
+            .try_fetch_update(|current| {
                 assert_eq!(current.to_bits(), a.to_bits());
                 None
             })
-            .is_none()
+            .is_err()
     );
     assert_eq!(atomic.load().to_bits(), a.to_bits());
     assert!(
@@ -358,7 +356,7 @@ fn test_nan_functional_updates_and_rejection() {
                 assert_eq!(current.to_bits(), a.to_bits());
                 None
             })
-            .is_none()
+            .is_err()
     );
     assert_eq!(atomic.load().to_bits(), a.to_bits());
 }
@@ -749,10 +747,7 @@ fn test_f64_signed_zero_raw_bit_cas() {
         negative_zero.to_bits(),
     );
     assert_eq!(
-        value
-            .compare_exchange(negative_zero, 1.0)
-            .unwrap()
-            .to_bits(),
+        value.compare_exchange(negative_zero, 1.0).unwrap().to_bits(),
         negative_zero.to_bits(),
     );
 }
@@ -764,8 +759,5 @@ fn test_f64_infinity_arithmetic_and_unchanged_rounding() {
     assert!(value.sub_and_get(f64::INFINITY).is_nan());
 
     value.store(1.0);
-    assert_eq!(
-        value.add_and_get(f64::EPSILON / 4.0).to_bits(),
-        1.0_f64.to_bits(),
-    );
+    assert_eq!(value.add_and_get(f64::EPSILON / 4.0).to_bits(), 1.0_f64.to_bits(),);
 }

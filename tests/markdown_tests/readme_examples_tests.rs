@@ -27,11 +27,7 @@ fn test_readme_rust_examples_compile() {
 
     for (name, path) in documents {
         let snippets = extract_rust_snippets(&path);
-        assert!(
-            !snippets.is_empty(),
-            "{} should contain Rust snippets",
-            path.display()
-        );
+        assert!(!snippets.is_empty(), "{} should contain Rust snippets", path.display());
         compile_snippets(&manifest_dir, &output_dir, name, &snippets);
     }
 }
@@ -120,8 +116,7 @@ fn is_rust_fence(language: &str) -> bool {
         .trim()
         .split(|ch: char| ch == ',' || ch.is_whitespace())
         .filter(|tag| !tag.is_empty());
-    matches!(tags.next(), Some("rust" | "rs"))
-        && !tags.any(|tag| tag == "compile_fail" || tag == "doctest")
+    matches!(tags.next(), Some("rust" | "rs")) && !tags.any(|tag| tag == "compile_fail" || tag == "doctest")
 }
 
 /// Writes snippets as standalone binaries and checks them with the local crate
@@ -136,9 +131,8 @@ fn compile_snippets(manifest_dir: &Path, output_dir: &Path, name: &str, snippets
 
     for (index, snippet) in snippets.iter().enumerate() {
         let source = normalize_snippet(snippet);
-        fs::write(bin_dir.join(format!("snippet_{index}.rs")), source).unwrap_or_else(|error| {
-            panic!("{} snippet {index}: failed to write source: {error}", name)
-        });
+        fs::write(bin_dir.join(format!("snippet_{index}.rs")), source)
+            .unwrap_or_else(|error| panic!("{} snippet {index}: failed to write source: {error}", name));
     }
 
     let output = Command::new("cargo")
@@ -147,7 +141,10 @@ fn compile_snippets(manifest_dir: &Path, output_dir: &Path, name: &str, snippets
         .arg("--quiet")
         .arg("--bins")
         .current_dir(&crate_dir)
-        .env("CARGO_TARGET_DIR", output_dir.join("target"))
+        .env(
+            "CARGO_TARGET_DIR",
+            std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| output_dir.join("target").into_os_string()),
+        )
         .output()
         .unwrap_or_else(|error| panic!("{}: failed to run cargo check: {error}", name));
 

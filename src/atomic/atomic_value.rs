@@ -11,10 +11,9 @@
 //! Defines the hidden marker trait for values supported by
 //! [`crate::Atomic<T>`].
 
-
-use super::atomic_bool;
-use super::atomic_f32;
-use super::atomic_f64;
+use super::atomic_bool_backend;
+use super::atomic_f32_backend;
+use super::atomic_f64_backend;
 use super::atomic_ops::AtomicOps;
 use super::sealed;
 
@@ -38,16 +37,15 @@ pub trait AtomicValue: sealed::Sealed + Copy + Send + Sync + 'static {
     ///
     /// # Parameters
     ///
-    /// * `value` - The initial value stored in the primitive wrapper.
+    /// * `value` - The candidate value supplied to the atomic operation.
     ///
     /// # Returns
     ///
     /// A primitive wrapper initialized to `value`.
     #[must_use]
     fn new_primitive(value: Self) -> Self::Primitive;
-
 }
 
-impl_atomic_value!(bool, atomic_bool::AtomicBoolBackend);
-impl_atomic_value!(f32, atomic_f32::AtomicF32Backend);
-impl_atomic_value!(f64, atomic_f64::AtomicF64Backend);
+impl_atomic_value!(bool, atomic_bool_backend::AtomicBoolBackend);
+impl_atomic_value!(f32, atomic_f32_backend::AtomicF32Backend);
+impl_atomic_value!(f64, atomic_f64_backend::AtomicF64Backend);

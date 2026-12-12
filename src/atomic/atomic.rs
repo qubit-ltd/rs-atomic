@@ -10,11 +10,12 @@
 //!
 //! Provides the public [`Atomic<T>`] wrapper for supported primitive values.
 
+use std::sync::atomic::Ordering;
+
 use super::atomic_ops::AtomicOps;
 use super::atomic_value::AtomicValue;
 use super::rmw::Rmw;
 use super::rmw_order::RmwOrder;
-use std::sync::atomic::Ordering;
 
 // Provides arithmetic methods for supported numeric values.
 mod number_ops;
@@ -32,9 +33,8 @@ mod trait_impls;
 /// A high-level atomic wrapper for supported primitive value types.
 ///
 /// This type is the main entry point for primitive atomic values. It hides
-/// explicit memory-ordering parameters behind crate-defined defaults while
-/// still exposing the raw backend through [`inner`](Self::inner) for advanced
-/// use cases.
+/// explicit memory-ordering parameters behind crate-defined defaults. It also
+/// provides ordered RMW views for protocols that need to choose memory order.
 ///
 /// # Type Parameters
 ///
@@ -62,9 +62,9 @@ mod trait_impls;
 /// | Specialization | Additional methods |
 /// | --- | --- |
 /// | `Atomic<bool>` | `fetch_set`, `fetch_clear`, `fetch_not`, `fetch_and`, `fetch_or`, `fetch_xor`, `set_if_false`, `set_if_true` |
-/// | `Atomic<i8>`, `Atomic<i16>`, `Atomic<i32>`, `Atomic<i64>`, `Atomic<i128>`, `Atomic<isize>` | `fetch_add`, `fetch_sub`, `fetch_mul`, `fetch_div`, `fetch_inc`, `fetch_dec`, `fetch_*_with_ordering`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_not`, `fetch_accumulate`, `accumulate_and_get`, `fetch_max`, `fetch_min` |
-/// | `Atomic<u8>`, `Atomic<u16>`, `Atomic<u32>`, `Atomic<u64>`, `Atomic<u128>`, `Atomic<usize>` | `fetch_add`, `fetch_sub`, `fetch_mul`, `fetch_div`, `fetch_inc`, `fetch_dec`, `fetch_*_with_ordering`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_not`, `fetch_accumulate`, `accumulate_and_get`, `fetch_max`, `fetch_min` |
-/// | `Atomic<f32>`, `Atomic<f64>` | `fetch_add`, `fetch_sub`, `fetch_mul`, `fetch_div` |
+/// | `Atomic<i8>`, `Atomic<i16>`, `Atomic<i32>`, `Atomic<i64>`, `Atomic<i128>`, `Atomic<isize>` | `fetch_add`, `fetch_sub`, checked/saturating arithmetic, `fetch_inc`, `fetch_dec`, bitwise operations, `fetch_min`, `fetch_max` |
+/// | `Atomic<u8>`, `Atomic<u16>`, `Atomic<u32>`, `Atomic<u64>`, `Atomic<u128>`, `Atomic<usize>` | `fetch_add`, `fetch_sub`, checked/saturating arithmetic, bounded operations, `fetch_inc`, `fetch_dec`, bitwise operations, `fetch_min`, `fetch_max` |
+/// | `Atomic<f32>`, `Atomic<f64>` | `fetch_add`, `fetch_sub`, conditional updates |
 ///
 /// All supported specializations also provide [`new`](Self::new),
 /// [`load`](Self::load), [`store`](Self::store), [`swap`](Self::swap),
@@ -73,9 +73,9 @@ mod trait_impls;
 /// [`compare_and_exchange`](Self::compare_and_exchange),
 /// [`fetch_update`](Self::fetch_update),
 /// [`update_and_get`](Self::update_and_get),
-/// [`try_update`](Self::try_update),
+/// [`try_fetch_update`](Self::try_fetch_update),
 /// [`try_update_and_get`](Self::try_update_and_get), and
-/// [`inner`](Self::inner).
+/// [`try_update_with`](Self::try_update_with).
 ///
 /// Integer arithmetic operations intentionally follow Rust atomic integer
 /// semantics and wrap on overflow and underflow. Use [`crate::AtomicCount`] or
@@ -103,7 +103,7 @@ mod trait_impls;
 /// ```rust
 /// use qubit_atomic::Atomic;
 ///
-/// let counter = Atomic::new(0);
+/// let counter = Atomic::<u64>::new(0);
 /// counter.fetch_inc();
 /// assert_eq!(counter.load(), 1);
 ///
@@ -188,7 +188,7 @@ where
     /// let b: Atomic<isize> = Atomic::new(0);
     /// assert_eq!(b.load(), 0isize);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn new(value: T) -> Self {
         Self {
@@ -212,21 +212,21 @@ where
     /// let atomic = Atomic::new(7);
     /// assert_eq!(atomic.load(), 7);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn load(&self) -> T {
         AtomicOps::load(&self.primitive)
     }
 
     /// Loads the current value with relaxed ordering.
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn load_relaxed(&self) -> T {
         AtomicOps::load_with_ordering(&self.primitive, Ordering::Relaxed)
     }
 
     /// Loads the current value with sequentially consistent ordering.
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn load_seq_cst(&self) -> T {
         AtomicOps::load_with_ordering(&self.primitive, Ordering::SeqCst)
@@ -238,7 +238,7 @@ where
     ///
     /// # Parameters
     ///
-    /// * `value` - The new value to store.
+    /// * `value` - The value to publish into the atomic.
     ///
     /// # Examples
     ///
@@ -254,41 +254,57 @@ where
         AtomicOps::store(&self.primitive, value);
     }
 
+    ///
     /// Stores a value with relaxed ordering.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to publish into the atomic.
     #[inline]
     pub fn store_relaxed(&self, value: T) {
         AtomicOps::store_with_ordering(&self.primitive, value, Ordering::Relaxed);
     }
 
+    ///
     /// Stores a value with sequentially consistent ordering.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to publish into the atomic.
     #[inline]
     pub fn store_seq_cst(&self, value: T) {
         AtomicOps::store_with_ordering(&self.primitive, value, Ordering::SeqCst);
     }
 
+    ///
     /// Borrows this atomic with the requested read-modify-write ordering.
-    #[must_use]
+    ///
+    /// # Parameters
+    ///
+    /// * `order` - The selected RmwOrder, which determines success and failure
+    ///   orderings.
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn rmw(&self, order: RmwOrder) -> Rmw<'_, T> {
         Rmw::new(self, order)
     }
 
     /// Borrows this atomic with relaxed read-modify-write ordering.
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn relaxed(&self) -> Rmw<'_, T> {
         self.rmw(RmwOrder::Relaxed)
     }
 
     /// Borrows this atomic with sequentially consistent RMW ordering.
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn seq_cst(&self) -> Rmw<'_, T> {
         self.rmw(RmwOrder::SeqCst)
     }
 
     /// Consumes this atomic and returns its stored value.
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn into_inner(self) -> T {
         self.load()
@@ -296,14 +312,41 @@ where
 
     /// Compares and exchanges the value, returning the old value or the
     /// observed value on failure.
+    ///
+    /// # Parameters
+    ///
+    /// * `expected` - The value that must still be current for the exchange to
+    ///   commit.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
+    ///
+    /// The operation uses AcqRel ordering on success and Acquire ordering on
+    /// failure. `Ok` contains the replaced value; `Err` contains the observed
+    /// value that prevented the exchange.
     #[inline]
     pub fn compare_exchange(&self, expected: T, new: T) -> Result<T, T> {
         let (success, failure) = RmwOrder::AcqRel.pair();
         AtomicOps::compare_exchange_with_ordering(&self.primitive, expected, new, success, failure)
     }
 
-    /// Weak compare-exchange variant. This backend may provide a stronger
-    /// operation, but the result has the weak operation's success contract.
+    /// Weak compare-exchange can fail spuriously. This backend may provide a
+    /// stronger operation, but callers should use the weak operation's result
+    /// contract.
+    ///
+    /// # Parameters
+    ///
+    /// * `expected` - The value that must still be current for the exchange to
+    ///   commit.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
+    ///
+    /// A weak operation may fail spuriously. Its failure ordering is Acquire.
+    /// # Parameters
+    ///
+    /// * `expected` - The value that must still be current for the exchange to
+    ///   commit.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     #[inline]
     pub fn compare_exchange_weak(&self, expected: T, new: T) -> Result<T, T> {
         self.compare_exchange(expected, new)
@@ -340,7 +383,7 @@ where
     /// assert_eq!(b.swap(200), 100);
     /// assert_eq!(b.load(), 200);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn swap(&self, value: T) -> T {
         AtomicOps::swap(&self.primitive, value)
@@ -449,7 +492,7 @@ where
     /// assert_eq!(atomic.load(), 10);
     /// assert_eq!(atomic.compare_and_exchange(5, 0), 10);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn compare_and_exchange(&self, current: T, new: T) -> T {
         AtomicOps::compare_exchange(&self.primitive, current, new)
@@ -603,7 +646,7 @@ macro_rules! impl_const_new {
             $value: AtomicValue<Primitive = $backend>,
         {
             /// Constructs a scalar atomic in a static initializer.
-            #[must_use]
+            #[must_use = "use the returned value"]
             #[inline]
             pub const fn const_new(value: $value) -> Self {
                 Self {
@@ -618,7 +661,7 @@ macro_rules! impl_std_atomic_ref {
     ($value:ty, $backend:ty, $std:ty) => {
         impl Atomic<$value> {
             /// Borrows the standard library atomic storage used by this type.
-            #[must_use]
+            #[must_use = "use the returned value"]
             #[inline]
             pub fn as_std_atomic(&self) -> &$std {
                 self.primitive.inner()
@@ -631,7 +674,7 @@ macro_rules! impl_std_bits_ref {
     ($value:ty, $backend:ty, $std:ty) => {
         impl Atomic<$value> {
             /// Borrows the integer atomic storage containing this float's bits.
-            #[must_use]
+            #[must_use = "use the returned value"]
             #[inline]
             pub fn as_std_bits(&self) -> &$std {
                 self.primitive.inner()
@@ -642,54 +685,22 @@ macro_rules! impl_std_bits_ref {
 
 impl_std_atomic_ref!(
     bool,
-    super::atomic_bool::AtomicBoolBackend,
+    super::atomic_bool_backend::AtomicBoolBackend,
     std::sync::atomic::AtomicBool
 );
-impl_std_atomic_ref!(
-    i8,
-    super::atomic_i8::AtomicI8Backend,
-    std::sync::atomic::AtomicI8
-);
-impl_std_atomic_ref!(
-    i16,
-    super::atomic_i16::AtomicI16Backend,
-    std::sync::atomic::AtomicI16
-);
-impl_std_atomic_ref!(
-    i32,
-    super::atomic_i32::AtomicI32Backend,
-    std::sync::atomic::AtomicI32
-);
-impl_std_atomic_ref!(
-    i64,
-    super::atomic_i64::AtomicI64Backend,
-    std::sync::atomic::AtomicI64
-);
+impl_std_atomic_ref!(i8, super::atomic_i8::AtomicI8Backend, std::sync::atomic::AtomicI8);
+impl_std_atomic_ref!(i16, super::atomic_i16::AtomicI16Backend, std::sync::atomic::AtomicI16);
+impl_std_atomic_ref!(i32, super::atomic_i32::AtomicI32Backend, std::sync::atomic::AtomicI32);
+impl_std_atomic_ref!(i64, super::atomic_i64::AtomicI64Backend, std::sync::atomic::AtomicI64);
 impl_std_atomic_ref!(
     isize,
     super::atomic_isize::AtomicIsizeBackend,
     std::sync::atomic::AtomicIsize
 );
-impl_std_atomic_ref!(
-    u8,
-    super::atomic_u8::AtomicU8Backend,
-    std::sync::atomic::AtomicU8
-);
-impl_std_atomic_ref!(
-    u16,
-    super::atomic_u16::AtomicU16Backend,
-    std::sync::atomic::AtomicU16
-);
-impl_std_atomic_ref!(
-    u32,
-    super::atomic_u32::AtomicU32Backend,
-    std::sync::atomic::AtomicU32
-);
-impl_std_atomic_ref!(
-    u64,
-    super::atomic_u64::AtomicU64Backend,
-    std::sync::atomic::AtomicU64
-);
+impl_std_atomic_ref!(u8, super::atomic_u8::AtomicU8Backend, std::sync::atomic::AtomicU8);
+impl_std_atomic_ref!(u16, super::atomic_u16::AtomicU16Backend, std::sync::atomic::AtomicU16);
+impl_std_atomic_ref!(u32, super::atomic_u32::AtomicU32Backend, std::sync::atomic::AtomicU32);
+impl_std_atomic_ref!(u64, super::atomic_u64::AtomicU64Backend, std::sync::atomic::AtomicU64);
 impl_std_atomic_ref!(
     usize,
     super::atomic_usize::AtomicUsizeBackend,
@@ -697,18 +708,18 @@ impl_std_atomic_ref!(
 );
 impl_std_bits_ref!(
     f32,
-    super::atomic_f32::AtomicF32Backend,
+    super::atomic_f32_backend::AtomicF32Backend,
     std::sync::atomic::AtomicU32
 );
 impl_std_bits_ref!(
     f64,
-    super::atomic_f64::AtomicF64Backend,
+    super::atomic_f64_backend::AtomicF64Backend,
     std::sync::atomic::AtomicU64
 );
 
-impl_const_new!(bool, super::atomic_bool::AtomicBoolBackend);
-impl_const_new!(f32, super::atomic_f32::AtomicF32Backend);
-impl_const_new!(f64, super::atomic_f64::AtomicF64Backend);
+impl_const_new!(bool, super::atomic_bool_backend::AtomicBoolBackend);
+impl_const_new!(f32, super::atomic_f32_backend::AtomicF32Backend);
+impl_const_new!(f64, super::atomic_f64_backend::AtomicF64Backend);
 impl_const_new!(i8, super::atomic_i8::AtomicI8Backend);
 impl_const_new!(i16, super::atomic_i16::AtomicI16Backend);
 impl_const_new!(i32, super::atomic_i32::AtomicI32Backend);

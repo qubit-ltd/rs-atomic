@@ -72,9 +72,6 @@ fn test_scalar_ordering_entries_and_std_storage_views() {
     assert_eq!(atomic.load_relaxed(), 4);
 
     let float = Atomic::<f32>::new(-0.0);
-    assert_ne!(
-        float.as_std_bits().load(Ordering::Relaxed),
-        0.0_f32.to_bits()
-    );
+    assert_ne!(float.as_std_bits().load(Ordering::Relaxed), 0.0_f32.to_bits());
     assert_eq!(float.compare_exchange(-0.0, 1.0), Ok(-0.0));
 }

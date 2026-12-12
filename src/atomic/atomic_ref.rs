@@ -9,7 +9,8 @@
 //! An atomic owner of a non-empty `Arc<T>` snapshot.
 //!
 //! ArcSwap provides protected reads and safe reclamation. This API compares
-//! snapshots by allocation identity and does not promise a globally newest read.
+//! snapshots by allocation identity and does not promise a globally newest
+//! read.
 
 use std::fmt;
 use std::sync::Arc;
@@ -49,12 +50,12 @@ impl<T> AtomicRef<T> {
     ///
     /// # Parameters
     ///
-    /// * `value` - The non-empty initial snapshot.
+    /// * `value` - The owned `Arc` snapshot to publish initially.
     ///
     /// # Returns
     ///
     /// An atomic container publishing `value`.
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn new(value: Arc<T>) -> Self {
         Self {
@@ -66,12 +67,12 @@ impl<T> AtomicRef<T> {
     ///
     /// # Parameters
     ///
-    /// * `value` - The initial value to place in an Arc.
+    /// * `value` - The snapshot contents to allocate and publish initially.
     ///
     /// # Returns
     ///
     /// An atomic container publishing the allocated value.
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn from_value(value: T) -> Self {
         Self::new(Arc::new(value))
@@ -81,8 +82,9 @@ impl<T> AtomicRef<T> {
     ///
     /// # Returns
     ///
-    /// An Arc keeping the observed snapshot alive independently of the container.
-    #[must_use]
+    /// An Arc keeping the observed snapshot alive independently of the
+    /// container.
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn load(&self) -> Arc<T> {
         self.inner.load_full()
@@ -93,17 +95,18 @@ impl<T> AtomicRef<T> {
     /// # Returns
     ///
     /// A guard dereferencing to the value and retaining that exact snapshot.
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn load_guard(&self) -> SnapshotGuard<T> {
         SnapshotGuard::new(self.inner.load())
     }
 
-    /// Publishes a new snapshot, releasing the container's ownership of the old one.
+    /// Publishes a new snapshot, releasing the container's ownership of the old
+    /// one.
     ///
     /// # Parameters
     ///
-    /// * `value` - The snapshot to publish.
+    /// * `value` - The value to publish into the atomic.
     #[inline]
     pub fn store(&self, value: Arc<T>) {
         self.inner.store(value);
@@ -113,28 +116,32 @@ impl<T> AtomicRef<T> {
     ///
     /// # Parameters
     ///
-    /// * `value` - The snapshot to publish.
+    /// * `value` - The candidate value to install atomically.
     ///
     /// # Returns
     ///
     /// An Arc to the snapshot replaced by this operation.
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn swap(&self, value: Arc<T>) -> Arc<T> {
         self.inner.swap(value)
     }
 
-    /// Replaces the snapshot only when the currently published Arc has the same identity.
+    /// Replaces the snapshot only when the currently published Arc has the same
+    /// identity.
     ///
     /// # Parameters
     ///
-    /// * `expected` - The expected allocation identity.
-    /// * `new` - The candidate snapshot, consumed whether comparison succeeds or fails.
+    /// * `expected` - The value that must still be current for the exchange to
+    ///   commit.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches. or fails.
     ///
     /// # Returns
     ///
-    /// The replaced Arc on success, or the Arc observed by the failed comparison.
-    #[must_use]
+    /// The replaced Arc on success, or the Arc observed by the failed
+    /// comparison.
+    #[must_use = "use the returned value"]
     pub fn compare_exchange(&self, expected: &Arc<T>, new: Arc<T>) -> Result<Arc<T>, Arc<T>> {
         let observed = Guard::into_inner(self.inner.compare_and_swap(expected, new));
         if Arc::ptr_eq(&observed, expected) {
@@ -148,14 +155,19 @@ impl<T> AtomicRef<T> {
     ///
     /// The function may run more than once after contention.
     ///
+    /// # Type Parameters
+    ///
+    /// * `T` - The type of each immutable snapshot.
+    ///
     /// # Parameters
     ///
-    /// * `f` - Builds a candidate from the currently observed Arc.
+    /// * `f` - Builds a replacement snapshot from the observed Arc; contention
+    ///   may call it again after CAS failure.
     ///
     /// # Returns
     ///
     /// The snapshot replaced by the successful update.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn fetch_update<F>(&self, mut f: F) -> Arc<T>
     where
         F: FnMut(&Arc<T>) -> Arc<T>,
@@ -172,14 +184,19 @@ impl<T> AtomicRef<T> {
 
     /// Applies an update and returns the Arc installed by the successful CAS.
     ///
+    /// # Type Parameters
+    ///
+    /// * `T` - The type of each immutable snapshot.
+    ///
     /// # Parameters
     ///
-    /// * `f` - Builds a candidate from the currently observed Arc.
+    /// * `f` - Builds a replacement snapshot from the observed Arc; contention
+    ///   may call it again after CAS failure.
     ///
     /// # Returns
     ///
     /// The candidate Arc installed by the successful update.
-    #[must_use]
+    #[must_use = "use the returned value"]
     pub fn update_and_get<F>(&self, mut f: F) -> Arc<T>
     where
         F: FnMut(&Arc<T>) -> Arc<T>,
@@ -195,15 +212,22 @@ impl<T> AtomicRef<T> {
         }
     }
 
-    /// Conditionally updates, returning the replaced Arc or the rejected observation.
+    /// Conditionally updates, returning the replaced Arc or the rejected
+    /// observation.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `T` - The type of each immutable snapshot.
     ///
     /// # Parameters
     ///
-    /// * `f` - Produces a candidate, or rejects the observed snapshot with `None`.
+    /// * `f` - Produces `Some(candidate)` to attempt publication or `None` to
+    ///   reject without writing; contention may retry it.
     ///
     /// # Returns
     ///
-    /// `Ok(old)` after a successful update, or `Err(observed)` when the closure rejects.
+    /// `Ok(old)` after a successful update, or `Err(observed)` when the closure
+    /// rejects.
     pub fn try_fetch_update<F>(&self, mut f: F) -> Result<Arc<T>, Arc<T>>
     where
         F: FnMut(&Arc<T>) -> Option<Arc<T>>,
@@ -220,15 +244,22 @@ impl<T> AtomicRef<T> {
         }
     }
 
-    /// Conditionally updates and returns the Arc installed by the successful CAS.
+    /// Conditionally updates and returns the Arc installed by the successful
+    /// CAS.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `T` - The type of each immutable snapshot.
     ///
     /// # Parameters
     ///
-    /// * `f` - Produces a candidate, or rejects the observed snapshot with `None`.
+    /// * `f` - Produces `Some(candidate)` to attempt publication or `None` to
+    ///   reject without writing; contention may retry it.
     ///
     /// # Returns
     ///
-    /// `Ok(new)` after publication, or `Err(observed)` when the closure rejects.
+    /// `Ok(new)` after publication, or `Err(observed)` when the closure
+    /// rejects.
     pub fn try_update_and_get<F>(&self, mut f: F) -> Result<Arc<T>, Arc<T>>
     where
         F: FnMut(&Arc<T>) -> Option<Arc<T>>,
@@ -248,12 +279,17 @@ impl<T> AtomicRef<T> {
 
     /// Updates with a fallible callback and returns only the accepted result.
     ///
-    /// Contention retries the callback against the newly observed Arc. A callback
-    /// error rejects that attempt without publishing a candidate.
+    /// Contention retries the callback against the newly observed Arc. A
+    /// callback error rejects that attempt without publishing a candidate.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `T` - The type of each immutable snapshot.
     ///
     /// # Parameters
     ///
-    /// * `f` - Returns a candidate Arc and result, or an application error.
+    /// * `f` - Returns `Ok((candidate, result))` to attempt publication or an
+    ///   error to reject without writing; contention may retry it.
     ///
     /// # Returns
     ///
@@ -275,16 +311,22 @@ impl<T> AtomicRef<T> {
 
 impl<T: fmt::Debug> fmt::Debug for AtomicRef<T> {
     /// Formats one observed snapshot for diagnostics.
+    ///
+    /// # Parameters
+    ///
+    /// * `f` - The formatter that receives this value’s representation.
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AtomicRef")
-            .field("value", &self.load())
-            .finish()
+        f.debug_struct("AtomicRef").field("value", &self.load()).finish()
     }
 }
 
 impl<T: fmt::Display> fmt::Display for AtomicRef<T> {
     /// Formats the value in one owned snapshot.
+    ///
+    /// # Parameters
+    ///
+    /// * `f` - The formatter that receives this value’s representation.
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.load())

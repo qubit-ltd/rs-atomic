@@ -18,11 +18,7 @@ macro_rules! test_atomic_integer {
 
             /// Retries weak compare-and-set after spurious failures, up to a fixed
             /// limit.
-            fn compare_set_weak_until_success(
-                atomic: &Atomic<$value_type>,
-                current: $value_type,
-                new: $value_type,
-            ) {
+            fn compare_set_weak_until_success(atomic: &Atomic<$value_type>, current: $value_type, new: $value_type) {
                 for _ in 0..128 {
                     match atomic.compare_set_weak(current, new) {
                         Ok(()) => return,

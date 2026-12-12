@@ -6,8 +6,9 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-use qubit_atomic::Atomic;
 use std::cell::Cell;
+
+use qubit_atomic::Atomic;
 
 #[test]
 fn test_default_from_debug_display_impls() {
@@ -357,11 +358,7 @@ fn test_update_closures_accept_fn_mut() {
             calls += 1;
             Some(current + 1)
         });
-        assert_eq!(
-            old,
-            Ok(1),
-            "try_fetch_update must return the documented value"
-        );
+        assert_eq!(old, Ok(1), "try_fetch_update must return the documented value");
         assert_eq!(atomic.load(), 2, "try_update must commit the candidate");
         assert!(calls >= 1, "try_update must invoke the FnMut closure");
     }
@@ -372,56 +369,31 @@ fn test_update_closures_accept_fn_mut() {
             calls += 1;
             Some(current + 1)
         });
-        assert_eq!(
-            new,
-            Ok(2),
-            "try_update_and_get must return the documented value"
-        );
-        assert_eq!(
-            atomic.load(),
-            2,
-            "try_update_and_get must commit the candidate"
-        );
-        assert!(
-            calls >= 1,
-            "try_update_and_get must invoke the FnMut closure"
-        );
+        assert_eq!(new, Ok(2), "try_update_and_get must return the documented value");
+        assert_eq!(atomic.load(), 2, "try_update_and_get must commit the candidate");
+        assert!(calls >= 1, "try_update_and_get must invoke the FnMut closure");
     }
     {
         let atomic = Atomic::<i32>::new(1);
         let mut calls = 0;
-        let old = atomic.fetch_accumulate(2, |current, value| {
+        let old = atomic.fetch_update(|current| {
             calls += 1;
-            current + value
+            current + 2
         });
         assert_eq!(old, 1, "fetch_accumulate must return the documented value");
-        assert_eq!(
-            atomic.load(),
-            3,
-            "fetch_accumulate must commit the candidate"
-        );
+        assert_eq!(atomic.load(), 3, "fetch_accumulate must commit the candidate");
         assert!(calls >= 1, "fetch_accumulate must invoke the FnMut closure");
     }
     {
         let atomic = Atomic::<i32>::new(1);
         let mut calls = 0;
-        let new = atomic.accumulate_and_get(2, |current, value| {
+        let new = atomic.update_and_get(|current| {
             calls += 1;
-            current + value
+            current + 2
         });
-        assert_eq!(
-            new, 3,
-            "accumulate_and_get must return the documented value"
-        );
-        assert_eq!(
-            atomic.load(),
-            3,
-            "accumulate_and_get must commit the candidate"
-        );
-        assert!(
-            calls >= 1,
-            "accumulate_and_get must invoke the FnMut closure"
-        );
+        assert_eq!(new, 3, "accumulate_and_get must return the documented value");
+        assert_eq!(atomic.load(), 3, "accumulate_and_get must commit the candidate");
+        assert!(calls >= 1, "accumulate_and_get must invoke the FnMut closure");
     }
 }
 
@@ -454,19 +426,10 @@ fn test_f64_compare_exchange_uses_raw_bits() {
 #[test]
 fn test_inner_backends() {
     let flag = Atomic::<bool>::new(false);
-    assert!(
-        !flag
-            .as_std_atomic()
-            .load(std::sync::atomic::Ordering::Acquire)
-    );
+    assert!(!flag.as_std_atomic().load(std::sync::atomic::Ordering::Acquire));
 
     let number = Atomic::<i32>::new(42);
-    assert_eq!(
-        number
-            .as_std_atomic()
-            .load(std::sync::atomic::Ordering::Acquire),
-        42
-    );
+    assert_eq!(number.as_std_atomic().load(std::sync::atomic::Ordering::Acquire), 42);
 }
 
 #[test]
@@ -488,8 +451,7 @@ fn test_update_returns_only_committed_result() {
 #[test]
 fn test_update_with_rejects_without_committing() {
     let atomic = Atomic::<u64>::new(5);
-    let result =
-        atomic.try_update_with(|value| Err::<(u64, String), _>(format!("rejected {value}")));
+    let result = atomic.try_update_with(|value| Err::<(u64, String), _>(format!("rejected {value}")));
     assert_eq!(result, Err("rejected 5".to_owned()));
     assert_eq!(atomic.load(), 5);
 }
@@ -497,8 +459,7 @@ fn test_update_with_rejects_without_committing() {
 #[test]
 fn test_update_with_returns_non_copy_result_and_error() {
     let atomic = Atomic::<u64>::new(5);
-    let result =
-        atomic.try_update_with(|value| Ok::<_, String>((value + 1, vec![value, value + 1])));
+    let result = atomic.try_update_with(|value| Ok::<_, String>((value + 1, vec![value, value + 1])));
     assert_eq!(result, Ok(vec![5, 6]));
     assert_eq!(atomic.load(), 6);
 
@@ -539,16 +500,8 @@ fn test_rmw_update_methods_use_view_ordering() {
     let atomic = Atomic::<u64>::new(1);
     assert_eq!(atomic.relaxed().fetch_update(|value| value + 1), 1);
     assert_eq!(atomic.seq_cst().update_and_get(|value| value + 1), 3);
-    assert_eq!(
-        atomic
-            .rmw(qubit_atomic::RmwOrder::AcqRel)
-            .try_fetch_update(Some),
-        Ok(3)
-    );
-    assert_eq!(
-        atomic.relaxed().try_update_and_get(|value| Some(value + 1)),
-        Ok(4)
-    );
+    assert_eq!(atomic.rmw(qubit_atomic::RmwOrder::AcqRel).try_fetch_update(Some), Ok(3));
+    assert_eq!(atomic.relaxed().try_update_and_get(|value| Some(value + 1)), Ok(4));
     assert_eq!(
         atomic
             .seq_cst()

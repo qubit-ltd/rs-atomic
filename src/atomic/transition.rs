@@ -8,38 +8,43 @@
 
 //! Pure integer transitions shared by atomic operations and internal models.
 
-pub(crate) trait TransitionInteger: Copy + PartialOrd {
-    fn checked_add(self, delta: Self) -> Option<Self>;
-    fn checked_sub(self, delta: Self) -> Option<Self>;
-}
-
-macro_rules! impl_transition_integer {
-    ($($value_type:ty),+ $(,)?) => {
-        $(
-            impl TransitionInteger for $value_type {
-                #[inline]
-                fn checked_add(self, delta: Self) -> Option<Self> {
-                    <$value_type>::checked_add(self, delta)
-                }
-
-                #[inline]
-                fn checked_sub(self, delta: Self) -> Option<Self> {
-                    <$value_type>::checked_sub(self, delta)
-                }
-            }
-        )+
-    };
-}
-
-impl_transition_integer!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
+use super::transition_integer::TransitionInteger;
 
 /// Returns the checked sum when it does not exceed `limit`.
+///
+/// # Type Parameters
+///
+/// * `T` - An integer type with checked addition.
+///
+/// # Parameters
+///
+/// * `x` - The value observed before the transition.
+/// * `delta` - The increment to add.
+/// * `limit` - The inclusive maximum value allowed after the update.
+///
+/// # Returns
+///
+/// The new value when checked addition succeeds and remains within `limit`.
 #[inline]
 pub(crate) fn add_up_to<T: TransitionInteger>(x: T, delta: T, limit: T) -> Option<T> {
     x.checked_add(delta).filter(|&next| next <= limit)
 }
 
 /// Returns the checked difference when it does not fall below `floor`.
+///
+/// # Type Parameters
+///
+/// * `T` - An integer type with checked subtraction.
+///
+/// # Parameters
+///
+/// * `x` - The value observed before the transition.
+/// * `delta` - The decrement to subtract.
+/// * `floor` - The inclusive minimum value allowed after the update.
+///
+/// # Returns
+///
+/// The new value when checked subtraction succeeds and remains above `floor`.
 #[inline]
 pub(crate) fn sub_down_to<T: TransitionInteger>(x: T, delta: T, floor: T) -> Option<T> {
     x.checked_sub(delta).filter(|&next| next >= floor)

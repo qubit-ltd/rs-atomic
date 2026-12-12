@@ -70,7 +70,7 @@ fn main() {
 
 强比较交换返回 `Result<observed, actual>`：`Ok` 表示写入成功，携带被替换的值；`Err` 携带阻止本次更新的实际值。弱比较交换可能虚假失败，即使返回的实际值看起来等于 expected，也必须检查 `Result`。0.18 的 `compare_set` 名称已由 `compare_exchange` 替代。
 
-`fetch_update` 会不断尝试，直到候选值提交，并返回被替换的观察值；`update_and_get` 返回提交的新值。两者的闭包都是 `FnMut`，竞争时可能执行多次。`try_fetch_update` 和 `try_update_and_get` 可以用 `None` 拒绝；`try_update_with` 可返回业务错误且保持状态不变。外部副作用放在成功返回之后。需要随结果返回的数据应从成功闭包带出，不要再 load 一次。
+`fetch_update` 会不断尝试，直到候选值提交，并返回被替换的观察值；`update_and_get` 返回提交的新值。两者的闭包都是 `FnMut`，竞争时可能执行多次。`try_fetch_update` 和 `try_update_and_get` 的闭包用 `Some(candidate)` 尝试提交候选值，用 `None` 拒绝；拒绝时公共方法返回 `Err(observed_value)`。`try_update_with` 可返回业务错误且保持状态不变。外部副作用放在成功返回之后。需要随结果返回的数据应从成功闭包带出，不要再 load 一次。
 
 以前的 `fetch_*_with_ordering` 现在通过 `rmw(order).fetch_*` 使用。应依据协议选择顺序，并确保失败顺序适用于 load。迁移时不能把显式 SeqCst 悄悄改成默认方法。
 
@@ -78,7 +78,7 @@ fn main() {
 
 [引用示例](../examples/reference.rs)让 `AtomicRef<T>` 保存不可变配置。guard 可解引用为观察到的值，并在短期读取期间保持该快照存活。用 `guard.as_arc()` 借用其中的 `Arc`，用 `guard.into_arc()` 取出 `Arc`；需要拥有快照时也可直接 `load()`。guard 不宜长期持有，否则旧快照会继续存活并延迟回收。
 
-`AtomicRef` 的 `compare_exchange` 比较 `Arc` 分配身份，不比较 `T` 的值。若当前发布的是另一块分配，即使字段相同，旧 expected 也会失败。如果中间换过状态后又重新装回同一个 `Arc`，指针身份无法识别这段 ABA 历史；需要追踪历史时，为每个版本创建新分配，或另设单调版本号。`AtomicRef::fork()` 会根据观察到的快照创建独立容器，之后的替换互不影响。需要共享同一容器时，在 `AtomicRef` 外使用 `Arc::clone`。
+`AtomicRef` 的 `compare_exchange` 比较 `Arc` 分配身份，不比较 `T` 的值。若当前发布的是另一块分配，即使字段相同，旧 expected 也会失败。如果中间换过状态后又重新装回同一个 `Arc`，指针身份无法识别这段 ABA 历史；需要追踪历史时，为每个版本创建新分配，或另设单调版本号。用 `AtomicRef::new(current.load())` 可根据当前快照创建独立容器，之后的替换互不影响。需要共享同一容器时，在 `AtomicRef` 外使用 `Arc::clone`。
 
 `AtomicRef` 使用 `arc-swap` 管理受保护读取与回收，其默认策略可能比基础原子默认内存序更强。不要宣称引用操作在所有平台上有固定指令成本。`SnapshotGuard` 适合短期受保护读取；快照需要逃逸到其他作用域时，应明确取得 `Arc` 所有权。
 

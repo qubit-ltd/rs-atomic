@@ -18,6 +18,10 @@ use super::rmw::Rmw;
 /// the storage, and intentionally has no load, store, reset, dereference, or
 /// arbitrary closure entry point.
 ///
+/// # Type Parameters
+///
+/// * `T` - The scalar integer value stored by the counter.
+///
 /// # Examples
 ///
 /// ```
@@ -38,6 +42,10 @@ impl<'a, T: AtomicValue> CountRmw<'a, T> {
     ///
     /// This constructor is visible only to the parent atomic module, which
     /// builds views from the counter's private storage.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The candidate value supplied to the atomic operation.
     pub(super) const fn new(value: Rmw<'a, T>) -> Self {
         Self { value }
     }
@@ -69,8 +77,8 @@ macro_rules! impl_count_rmw {
             /// Decrements by one and returns the committed new value.
             ///
             /// For `usize`, decrementing zero is rejected; signed values may
-            /// cross zero. A weak-CAS failure, including a spurious failure, may retry the update;
-            /// contention can also cause retries.
+            /// cross zero. A weak-CAS failure, including a spurious failure, may retry
+            /// the update; contention can also cause retries.
             ///
             /// # Returns
             ///
@@ -89,7 +97,7 @@ macro_rules! impl_count_rmw {
             ///
             /// # Parameters
             ///
-            /// * `delta` - Amount to add; signed views accept negative values.
+            /// * `delta` - The increment to add.
             ///
             /// # Returns
             ///
@@ -98,8 +106,9 @@ macro_rules! impl_count_rmw {
             /// # Panics
             ///
             /// Panics if checked addition is out of range. Rejection happens
-            /// before write. Any weak-CAS failure, including a spurious failure, may retry the update;
-            /// contention can also cause retries.
+            /// before write. Any weak-CAS failure, including a spurious failure, may
+            /// retry the update; contention can also cause retries.
+            #[allow(clippy::should_implement_trait)]
             pub fn add(self, delta: $ty) -> $ty {
                 self.try_add(delta)
                     .unwrap_or_else(|v| panic!("counter addition out of range at {v}"))
@@ -109,7 +118,7 @@ macro_rules! impl_count_rmw {
             ///
             /// # Parameters
             ///
-            /// * `delta` - Amount to subtract; signed views accept negative values.
+            /// * `delta` - The decrement to subtract.
             ///
             /// # Returns
             ///
@@ -118,8 +127,9 @@ macro_rules! impl_count_rmw {
             /// # Panics
             ///
             /// Panics if checked subtraction is out of range. Rejection happens
-            /// before write. Any weak-CAS failure, including a spurious failure, may retry the update;
-            /// contention can also cause retries.
+            /// before write. Any weak-CAS failure, including a spurious failure, may
+            /// retry the update; contention can also cause retries.
+            #[allow(clippy::should_implement_trait)]
             pub fn sub(self, delta: $ty) -> $ty {
                 self.try_sub(delta)
                     .unwrap_or_else(|v| panic!("counter subtraction out of range at {v}"))
@@ -161,14 +171,14 @@ macro_rules! impl_count_rmw {
             ///
             /// # Parameters
             ///
-            /// * `delta` - Amount to add; signed views accept negative values.
+            /// * `delta` - The increment to add.
             ///
             /// # Returns
             ///
             /// `Ok(new)` after commit or `Err(observed)` if arithmetic is out
-            /// of range. Failure leaves storage unchanged. Any weak-CAS failure, including spurious
-            /// failure, may retry; contention can also cause retries.
-            /// # Errors
+            /// of range. Failure leaves storage unchanged. Any weak-CAS failure,
+            /// including spurious failure, may retry; contention can also cause
+            /// retries. # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
             /// rejected. Rejection performs no write. The update may be retried
@@ -182,14 +192,14 @@ macro_rules! impl_count_rmw {
             ///
             /// # Parameters
             ///
-            /// * `delta` - Amount to subtract; signed views accept negative values.
+            /// * `delta` - The decrement to subtract.
             ///
             /// # Returns
             ///
             /// `Ok(new)` after commit or `Err(observed)` if arithmetic is out
-            /// of range. Failure leaves storage unchanged. Any weak-CAS failure, including spurious
-            /// failure, may retry; contention can also cause retries.
-            /// # Errors
+            /// of range. Failure leaves storage unchanged. Any weak-CAS failure,
+            /// including spurious failure, may retry; contention can also cause
+            /// retries. # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
             /// rejected. Rejection performs no write. The update may be retried
@@ -209,12 +219,13 @@ impl CountRmw<'_, usize> {
     /// Increments only if the new value is at most `limit`.
     ///
     /// This is a one-item inclusive upper-bound operation; rejection performs
-    /// no write. Any weak-CAS failure, including a spurious failure, may retry the
-    /// update against the observed value; contention can also cause retries.
+    /// no write. Any weak-CAS failure, including a spurious failure, may retry
+    /// the update against the observed value; contention can also cause
+    /// retries.
     ///
     /// # Parameters
     ///
-    /// * `limit` - Maximum permitted new count, inclusive.
+    /// * `limit` - The inclusive maximum value allowed after the update.
     ///
     /// # Returns
     ///
@@ -235,12 +246,12 @@ impl CountRmw<'_, usize> {
     ///
     /// # Parameters
     ///
-    /// * `floor` - Minimum permitted new count, inclusive.
+    /// * `floor` - The inclusive minimum value allowed after the update.
     ///
     /// # Returns
     ///
-    /// `Ok(new)` if committed, otherwise `Err(observed)`; rejection does not write.
-    /// # Errors
+    /// `Ok(new)` if committed, otherwise `Err(observed)`; rejection does not
+    /// write. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -258,13 +269,13 @@ impl CountRmw<'_, usize> {
     ///
     /// # Parameters
     ///
-    /// * `delta` - Non-negative amount to add.
-    /// * `limit` - Maximum permitted new value, inclusive.
+    /// * `delta` - The increment to add.
+    /// * `limit` - The inclusive maximum value allowed after the update.
     ///
     /// # Returns
     ///
-    /// `Ok(new)` if committed, or `Err(observed)` on overflow or bound rejection.
-    /// # Errors
+    /// `Ok(new)` if committed, or `Err(observed)` on overflow or bound
+    /// rejection. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
@@ -284,13 +295,13 @@ impl CountRmw<'_, usize> {
     ///
     /// # Parameters
     ///
-    /// * `delta` - Non-negative amount to subtract.
-    /// * `floor` - Minimum permitted new value, inclusive.
+    /// * `delta` - The decrement to subtract.
+    /// * `floor` - The inclusive minimum value allowed after the update.
     ///
     /// # Returns
     ///
-    /// `Ok(new)` if committed, or `Err(observed)` on underflow or bound rejection.
-    /// # Errors
+    /// `Ok(new)` if committed, or `Err(observed)` on underflow or bound
+    /// rejection. # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. Rejection performs no write. The update may be retried after
