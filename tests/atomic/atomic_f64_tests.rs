@@ -19,6 +19,15 @@ fn test_f64_fetch_and_new_value_arithmetic() {
 }
 
 #[test]
+fn test_f64_rmw_view_matches_default_return_direction() {
+    let value = Atomic::new(1.0_f64);
+    assert_eq!(value.fetch_add(2.0), 1.0);
+    assert_eq!(value.relaxed().fetch_sub(0.5), 3.0);
+    assert_eq!(value.relaxed().add_and_get(1.0), 3.5);
+    assert_eq!(value.load().to_bits(), 3.5_f64.to_bits());
+}
+
+#[test]
 fn test_f64_compare_exchange_uses_exact_bits() {
     let negative_zero = -0.0_f64;
     let value = Atomic::new(negative_zero);

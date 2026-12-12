@@ -44,3 +44,18 @@ fn test_integer_bit_masks_and_extremes() {
     assert_eq!(value.fetch_max(u8::MAX), 0);
     assert_eq!(value.load(), u8::MAX);
 }
+
+#[test]
+fn test_integer_rmw_view_matches_default_return_direction() {
+    let value = Atomic::<u8>::new(u8::MAX);
+    assert_eq!(value.fetch_add(1), u8::MAX);
+    assert_eq!(value.relaxed().fetch_add(1), 0);
+    assert_eq!(value.relaxed().sub_and_get(1), 0);
+
+    let bits = Atomic::<u8>::new(0b1010);
+    assert_eq!(bits.fetch_or(0b0101), 0b1010);
+    assert_eq!(bits.relaxed().fetch_xor(0b0011), 0b1111);
+    assert_eq!(bits.relaxed().fetch_min(8), 0b1100);
+    assert_eq!(bits.relaxed().fetch_max(15), 8);
+    assert_eq!(bits.load(), 15);
+}
