@@ -97,3 +97,7 @@ mod readme_en {}
 #[cfg(doctest)]
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/readme_zh_cn.md"))]
 mod readme_zh_cn {}
+
+#[cfg(doctest)]
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/readme_doctest_boundaries.md"))]
+mod readme_doctest_boundaries {}
