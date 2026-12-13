@@ -678,6 +678,23 @@ impl AtomicOps for AtomicF64Backend {
             .map_err(f64::from_bits)
     }
 
+    /// Performs a weak compare-exchange with explicit success and failure
+    /// orderings. The exchange installs `new` when the observed value equals
+    /// `current`; it may also fail spuriously. `failure` must be a valid load
+    /// ordering no stronger than `success`.
+    ///
+    /// # Parameters
+    ///
+    /// * `current` - The value that must be observed for the exchange to
+    ///   succeed.
+    /// * `new` - The value to install when `current` matches.
+    /// * `success` - The ordering used when the exchange succeeds.
+    /// * `failure` - The ordering used when the exchange fails.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(previous)` on success or `Err(observed)` on mismatch or spurious
+    /// failure.
     #[inline]
     fn compare_exchange_weak_with_ordering(
         &self,
@@ -692,6 +709,26 @@ impl AtomicOps for AtomicF64Backend {
             .map_err(f64::from_bits)
     }
 
+    /// Runs a conditional update using explicit success and failure orderings.
+    /// The closure receives the observed value; returning `Some(candidate)`
+    /// attempts to install it, while `None` rejects the update. A failed weak
+    /// compare-exchange retries with the newly observed value. `failure` must
+    /// be a valid load ordering no stronger than `success`.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `F` - A closure that computes a candidate value or rejects an update.
+    ///
+    /// # Parameters
+    ///
+    /// * `success` - The ordering used when a candidate is committed.
+    /// * `failure` - The ordering used when observing a value without a commit.
+    /// * `f` - The retryable closure applied to each observed value.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(old_value)` when a candidate is committed, or `Err(value)` when
+    /// the closure rejects the observed value.
     #[inline]
     fn try_update_with_ordering<F>(&self, success: Ordering, failure: Ordering, mut f: F) -> Result<f64, f64>
     where

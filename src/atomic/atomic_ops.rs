@@ -73,7 +73,22 @@ pub trait AtomicOps {
     ) -> Result<Self::Value, Self::Value>;
 
     /// Performs a weak compare-exchange using explicit success and failure
-    /// orderings.
+    /// orderings. It installs `new` when the observed value equals `current`,
+    /// but may also fail spuriously. `failure` must be a valid load ordering
+    /// no stronger than `success`.
+    ///
+    /// # Parameters
+    ///
+    /// * `current` - The value that must be observed for the exchange to
+    ///   succeed.
+    /// * `new` - The value to install when `current` matches.
+    /// * `success` - The ordering used when the exchange succeeds.
+    /// * `failure` - The ordering used when the exchange fails.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(previous)` on success or `Err(observed)` on mismatch or spurious
+    /// failure.
     fn compare_exchange_weak_with_ordering(
         &self,
         current: Self::Value,
@@ -83,7 +98,25 @@ pub trait AtomicOps {
     ) -> Result<Self::Value, Self::Value>;
 
     /// Runs the backend conditional update with explicit success and failure
-    /// orderings.
+    /// orderings. Returning `Some(candidate)` from `f` attempts to commit the
+    /// candidate; `None` rejects the observed value. Failed weak
+    /// compare-exchanges retry with a newly observed value. `failure` must be
+    /// a valid load ordering no stronger than `success`.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `F` - A closure that computes a candidate value or rejects an update.
+    ///
+    /// # Parameters
+    ///
+    /// * `success` - The ordering used when a candidate is committed.
+    /// * `failure` - The ordering used when observing a value without a commit.
+    /// * `f` - The retryable closure applied to each observed value.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(old_value)` when a candidate is committed, or `Err(value)` when
+    /// the closure rejects the observed value.
     fn try_update_with_ordering<F>(
         &self,
         success: std::sync::atomic::Ordering,
