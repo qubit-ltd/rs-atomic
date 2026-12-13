@@ -262,7 +262,11 @@ macro_rules! test_atomic_integer {
                 let atomic = Atomic::<$value_type>::new(10);
                 let panic = catch_unwind(AssertUnwindSafe(|| atomic.fetch_div(0)))
                     .expect_err("division by zero should panic");
-                assert_eq!(panic.downcast_ref::<&str>(), Some(&"division by zero"));
+                let panic_message = panic
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| panic.downcast_ref::<&str>().copied());
+                assert_eq!(panic_message, Some("division by zero"));
                 assert_eq!(atomic.load(), 10);
             }
 

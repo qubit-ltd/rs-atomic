@@ -134,8 +134,8 @@ fn test_add_overflow_panics() {
     let panic = catch_unwind(AssertUnwindSafe(|| counter.inc()))
         .expect_err("counter overflow should panic");
     assert_eq!(
-        panic.downcast_ref::<&str>(),
-        Some(&"atomic signed counter out of range")
+        panic.downcast_ref::<String>().map(String::as_str),
+        Some("atomic signed counter out of range")
     );
     assert_eq!(counter.get(), isize::MAX);
 }
@@ -146,8 +146,8 @@ fn test_add_underflow_panics() {
     let panic = catch_unwind(AssertUnwindSafe(|| counter.add(-1)))
         .expect_err("counter underflow should panic");
     assert_eq!(
-        panic.downcast_ref::<&str>(),
-        Some(&"atomic signed counter out of range")
+        panic.downcast_ref::<String>().map(String::as_str),
+        Some("atomic signed counter out of range")
     );
     assert_eq!(counter.get(), isize::MIN);
 }
@@ -198,8 +198,8 @@ fn test_sub_overflow_panics() {
     let panic = catch_unwind(AssertUnwindSafe(|| counter.sub(-1)))
         .expect_err("counter overflow should panic");
     assert_eq!(
-        panic.downcast_ref::<&str>(),
-        Some(&"atomic signed counter out of range")
+        panic.downcast_ref::<String>().map(String::as_str),
+        Some("atomic signed counter out of range")
     );
     assert_eq!(counter.get(), isize::MAX);
 }
@@ -210,8 +210,8 @@ fn test_sub_underflow_panics() {
     let panic = catch_unwind(AssertUnwindSafe(|| counter.dec()))
         .expect_err("counter underflow should panic");
     assert_eq!(
-        panic.downcast_ref::<&str>(),
-        Some(&"atomic signed counter out of range")
+        panic.downcast_ref::<String>().map(String::as_str),
+        Some("atomic signed counter out of range")
     );
     assert_eq!(counter.get(), isize::MIN);
 }
