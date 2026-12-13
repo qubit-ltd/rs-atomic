@@ -68,6 +68,7 @@ mod trait_impls;
 /// [`compare_set`](Self::compare_set),
 /// [`compare_set_weak`](Self::compare_set_weak),
 /// [`compare_and_exchange`](Self::compare_and_exchange),
+/// [`compare_and_exchange_weak`](Self::compare_and_exchange_weak),
 /// [`fetch_update`](Self::fetch_update),
 /// [`update_and_get`](Self::update_and_get),
 /// [`try_update`](Self::try_update),

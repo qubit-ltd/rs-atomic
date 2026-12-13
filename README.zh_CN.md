@@ -225,7 +225,7 @@ fn increment_even_only(atomic: &Atomic<i32>) -> Result<i32, &'static str> {
             return Err("值为奇数");
         }
 
-        let new = current + 2;
+        let new = current.checked_add(2).ok_or("increment would overflow")?;
         match atomic.compare_set(current, new) {
             Ok(_) => return Ok(new),
             Err(actual) => current = actual, // 重试
@@ -235,11 +235,16 @@ fn increment_even_only(atomic: &Atomic<i32>) -> Result<i32, &'static str> {
 
 fn main() {
     let atomic = Atomic::<i32>::new(10);
-    match increment_even_only(&atomic) {
-        Ok(new_value) => println!("成功递增到：{}", new_value),
-        Err(e) => println!("失败：{}", e),
-    }
+    assert_eq!(increment_even_only(&atomic), Ok(12));
     assert_eq!(atomic.load(), 12);
+
+    let odd = Atomic::<i32>::new(11);
+    assert_eq!(increment_even_only(&odd), Err("值为奇数"));
+    assert_eq!(odd.load(), 11);
+
+    let near_maximum = Atomic::<i32>::new(i32::MAX - 1);
+    assert_eq!(increment_even_only(&near_maximum), Err("increment would overflow"));
+    assert_eq!(near_maximum.load(), i32::MAX - 1);
 }
 ```
 
@@ -592,6 +597,8 @@ A → B → A 并重新安装同一个 `Arc` A；此时使用旧 A 快照的 CAS
 尽管期间发生过更新。保留该 `Arc` 会避免其分配被复用，但指针身份不记录历史，也不比较
 `T` 内部可变数据。若必须检测中间状态变化，应为每个状态版本分配新的快照，或单独设计
 单调递增的版本协议。这里描述语义边界，不意味着下游已经发生误用。
+
+`AtomicRef<T>` 函数式更新中，回调执行与捕获值析构发生在不同时间。回调按值持有，退出时会析构其捕获值；成功 CAS 后捕获值析构 panic 不会回滚已提交的更新。拒绝会跳过本轮 CAS，通常返回 `None`；返回前析构最后一个被拒绝快照的所有者可能 panic，但此前发布的写入仍然有效。
 
 | 操作类型 | 默认内存序 | 原因 |
 |---------|-----------|------|
