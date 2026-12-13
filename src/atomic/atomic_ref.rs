@@ -49,7 +49,10 @@ use arc_swap::Guard;
 /// iteration skips CAS and normally returns `None`; releasing its last snapshot
 /// before return may run a panicking destructor. Earlier published writes
 /// remain effective. Returned `Arc`s and guards keep snapshots alive for their
-/// ownership or guard lifetime.
+/// ownership or guard lifetime. Update callbacks are passed by value, so a
+/// closure's captured values are dropped when the callback exits. If capture
+/// destruction panics after a successful compare-and-set, the update remains
+/// committed and is not rolled back.
 ///
 /// # Implementation Details
 ///
@@ -449,7 +452,10 @@ impl<T> AtomicRef<T> {
     /// does not roll back other writes or side effects performed by the
     /// closure. After a failed CAS, releasing the candidate and replacing the
     /// previous snapshot may run destructors before the next callback; either
-    /// destructor can panic and stop the retry.
+    /// destructor can panic and stop the retry. The callback is held by value,
+    /// and its captured values are dropped when it exits; a panic from capture
+    /// destruction after a successful CAS does not roll back the committed
+    /// update.
     ///
     /// # Type Parameters
     ///
@@ -501,7 +507,10 @@ impl<T> AtomicRef<T> {
     /// after commit; its destructor can panic after the update has committed.
     /// After a failed CAS, releasing the candidate clone and replacing the
     /// previous snapshot may run destructors before the next callback; either
-    /// destructor can panic and stop the retry.
+    /// destructor can panic and stop the retry. The callback is held by value,
+    /// and its captured values are dropped when it exits; a panic from capture
+    /// destruction after a successful CAS does not roll back the committed
+    /// update.
     ///
     /// # Type Parameters
     ///
@@ -560,7 +569,10 @@ impl<T> AtomicRef<T> {
     /// does not roll back other writes or side effects performed by the
     /// closure. After a failed CAS, releasing the candidate and replacing the
     /// previous snapshot may run destructors before the next callback; either
-    /// destructor can panic and stop the retry.
+    /// destructor can panic and stop the retry. The callback is held by value,
+    /// and its captured values are dropped when it exits; a panic from capture
+    /// destruction after a successful CAS does not roll back the committed
+    /// update.
     ///
     /// # Type Parameters
     ///
@@ -628,7 +640,10 @@ impl<T> AtomicRef<T> {
     /// after commit; its destructor can panic after the update has committed.
     /// After a failed CAS, releasing the candidate clone and replacing the
     /// previous snapshot may run destructors before the next callback; either
-    /// destructor can panic and stop the retry.
+    /// destructor can panic and stop the retry. The callback is held by value,
+    /// and its captured values are dropped when it exits; a panic from capture
+    /// destruction after a successful CAS does not roll back the committed
+    /// update.
     ///
     /// # Type Parameters
     ///
