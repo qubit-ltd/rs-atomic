@@ -1105,9 +1105,16 @@ macro_rules! test_atomic_integer {
             fn test_inner_compare_exchange_weak_success() {
                 let atomic = Atomic::<$value_type>::new(10);
                 let result = atomic.compare_exchange_weak(10, 15);
-                assert!(result.is_ok());
-                assert_eq!(result.unwrap(), 10);
-                assert_eq!(atomic.load(), 15);
+                match result {
+                    Ok(old) => {
+                        assert_eq!(old, 10);
+                        assert_eq!(atomic.load(), 15);
+                    }
+                    Err(actual) => {
+                        assert_eq!(actual, 10);
+                        assert_eq!(atomic.load(), 10);
+                    }
+                }
             }
         }
     };

@@ -173,6 +173,16 @@ fn main() {
 
 `Ok(2)` means this call brought the count to two. `Err(2)` means the next batch was rejected at an observed count of two, so the application can try a one-task batch. A successful decrement to zero identifies the operation that reached zero. Close admission before using that transition to signal shutdown completion. A separate `load()` or `is_zero()` is a single observation that can race with later actions.
 
+For a zero delta, the bound still applies to the unchanged candidate:
+
+```rust
+use qubit_atomic::AtomicCount;
+
+assert_eq!(AtomicCount::new(6).try_add_up_to(0, 5), Err(6));
+assert_eq!(AtomicCount::new(6).try_add_up_to(0, 6), Ok(6));
+assert_eq!(AtomicCount::new(4).try_add_up_to(6, 10), Ok(10));
+```
+
 `AtomicCount` stores a `usize`. Use `AtomicSignedCount` for an `isize` delta that can cross zero. On both types, ordinary `inc/dec/add/sub` panic on overflow or underflow, and `try_*` methods return `Err(observed)`. Successful counter updates return the new count. Use `Atomic<T>` when you need a fixed integer width or saturating behavior. Ordinary integer addition and subtraction wrap, checked operations reject out-of-range results, and saturating operations clamp to the type boundary.
 
 ### Read counters and handle release failures

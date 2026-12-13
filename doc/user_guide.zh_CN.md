@@ -173,6 +173,16 @@ fn main() {
 
 `Ok(2)` 表示本次接纳后有两个活跃任务。第二批得到 `Err(2)`，应用可以只尝试接纳一个。减到零表示这次操作把计数降到了零。停机流程还要先关闭接纳入口，才能把归零用于完成判断。`load()` 和 `is_zero()` 都只读一次，后续动作仍可能和其他线程竞争。
 
+零增量仍会按边界检查未变化的候选值：
+
+```rust
+use qubit_atomic::AtomicCount;
+
+assert_eq!(AtomicCount::new(6).try_add_up_to(0, 5), Err(6));
+assert_eq!(AtomicCount::new(6).try_add_up_to(0, 6), Ok(6));
+assert_eq!(AtomicCount::new(4).try_add_up_to(6, 10), Ok(10));
+```
+
 `AtomicCount` 使用 `usize`，可正可负的差值用 `AtomicSignedCount`（`isize`）。两者的普通 `inc/dec/add/sub` 在越界时 panic，`try_*` 方法返回 `Err(观察值)`。成功的计数器更新返回新计数。需要固定整数宽度或饱和语义时，选择 `Atomic<T>`。普通整数加减会环绕，检查式操作拒绝越界，饱和加减停在类型边界。
 
 ### 查询计数和匹配归还结果

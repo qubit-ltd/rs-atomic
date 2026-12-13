@@ -136,7 +136,10 @@ fn is_closing_fence(line: &str, open: &Fence) -> bool {
     };
     let line = &line[line_start..];
     let length = line.chars().take_while(|ch| *ch == open.symbol).count();
-    length >= open.length && line[open.symbol.len_utf8() * length..].trim().is_empty()
+    length >= open.length
+        && line[open.symbol.len_utf8() * length..]
+            .bytes()
+            .all(|byte| matches!(byte, b' ' | b'\t'))
 }
 
 /// Returns the byte offset of a fence marker indented by at most three columns.
@@ -280,6 +283,19 @@ mod tests {
                     attributes: vec!["allow_fail".to_owned()],
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn test_nonbreaking_space_after_backticks_does_not_close_fence() {
+        let markdown = "```rust\nlet value = r#\"first\n```\u{00a0}\nsecond\n\"#;\n```";
+
+        assert_eq!(
+            extract_rust_snippets(markdown),
+            [RustSnippet {
+                source: "let value = r#\"first\n```\u{00a0}\nsecond\n\"#;".to_owned(),
+                attributes: Vec::new(),
+            }]
         );
     }
 

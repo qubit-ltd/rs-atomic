@@ -1,4 +1,4 @@
-> This design note records the decisions made for the 0.19 API. For current usage instructions, see the [user guide](user_guide.md). The earlier 0.19 Chinese design record remains available as a historical decision record.
+> **Historical design record:** This note describes decisions for the 0.19 API. For current API behavior and migration guidance, see the [user guide](user_guide.md).
 
 > This design note records the decisions made for the 0.19 API. For current usage instructions, see the [user guide](user_guide.md). The earlier 0.19 Chinese design record remains available as a historical decision record.
 
@@ -18,13 +18,12 @@ synchronization to the backend default strategy.
 
 - hide explicit memory ordering for common cases;
 - expose high-level operations familiar to users of JDK atomics;
-- keep advanced escape hatches available through ordered helpers and `inner()`;
+- keep advanced escape hatches available through ordered helpers and target-specific accessors;
 - make return-value semantics explicit and predictable;
 - avoid silent wrap where the value models state rather than a pure metric.
 
 The crate intentionally favors a compact public API over exposing every
-possible ordering variant. When an operation needs fully custom ordering,
-callers can use `inner()`.
+possible ordering variant. When an operation needs an ordering supported by the wrapper, callers can use its ordered RMW view. Direct std access is available only for supported target/type combinations; this historical note's `inner()` references describe the earlier API.
 
 ## Public Type Model
 
@@ -33,14 +32,14 @@ The public API has four layers:
 | Type | Purpose |
 | --- | --- |
 | `Atomic<T>` | Generic entry point for supported primitive values. |
-| `atomic::primitive::*` | Concrete wrappers with `const fn new` for static initialization. |
+| `atomic::primitive::*` | Concrete aliases with `const_new` for static initialization. |
 | `AtomicRef<T>` | Atomic `Arc<T>` reference replacement and pointer-identity CAS. |
 | `AtomicCount` / `AtomicSignedCount` | Checked counters for stateful counts and deltas. |
 | `ArcAtomic*` | Shared-owner wrappers around the corresponding atomic containers. |
 
-`Atomic<T>` is the preferred default for primitive values. Concrete primitive
-wrappers are intentionally kept under `atomic::primitive` so static
-initialization remains available without expanding the root API.
+`Atomic<T>` is the preferred default for primitive values. Concrete names under
+`atomic::primitive` are aliases kept for static initialization through
+`const_new`, without expanding the root API.
 
 ## Return-Value Semantics
 
@@ -53,8 +52,9 @@ The method names follow a small set of rules:
 | `try_update` / `try_update_and_get` | Return `None` when the user callback rejects the observed value. |
 | Checked counter `try_*` methods | `None` means the whole call committed no write (bounds panic has the same no-commit result); the rejecting iteration skips CAS, though earlier iterations may have failed CAS. |
 | `compare_set*` | Return `Result<(), actual>` to make success explicit. |
-| `compare_and_exchange` | Return the observed value, matching the convenient JDK-style shape. |
-| `compare_and_exchange_weak` | Return `Result<observed, actual>` so weak CAS success is explicit. |
+| `compare_exchange` | Return `Result<old, actual>` for strong CAS. |
+| `compare_and_exchange` | Retain the bare observed-value convenience shape for strong CAS. |
+| `compare_and_exchange_weak` | Return `Result<old, actual>` so spurious weak-CAS failure is explicit. |
 
 Weak CAS operations can fail spuriously. For that reason,
 `compare_and_exchange_weak` must not return a bare value: a value equal to
@@ -96,7 +96,7 @@ snapshots without promising the globally newest value.
 
 This policy is a usability default, not a claim that every workload needs these
 orderings. Performance-sensitive users can use ordered integer helpers or
-`inner()` when they need a different strategy.
+`rmw(order)` for a supported ordered operation. The former general `inner()` escape hatch is not part of the current API.
 
 ## Integer Semantics
 

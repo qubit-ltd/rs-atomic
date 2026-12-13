@@ -157,9 +157,12 @@ impl<T> AtomicRef<T> {
     /// Repeatedly applies a candidate function until its identity CAS succeeds.
     ///
     /// The function may run more than once after contention. A callback panic
-    /// leaves its attempt uncommitted. A destructor panic while discarding a
-    /// failed candidate or releasing a previous observation can stop retries.
-    /// A destructor panic after a successful exchange leaves the commit in
+    /// leaves its attempt uncommitted. When a comparison fails, the candidate
+    /// is dropped and the newly observed snapshot becomes the next attempt's
+    /// input; a destructor panic while dropping the candidate or releasing the
+    /// prior observation stops retries. On success, the replaced snapshot is
+    /// returned, so it remains owned across return while the local observation
+    /// is released. Any destructor panic after publication leaves the commit in
     /// place.
     ///
     /// # Type Parameters
@@ -169,11 +172,14 @@ impl<T> AtomicRef<T> {
     /// # Parameters
     ///
     /// * `f` - Builds a replacement snapshot from the observed Arc; contention
-    ///   may call it again after CAS failure.
+    ///   may call it again after CAS failure. The failed candidate is dropped
+    ///   before retrying with the newly observed snapshot.
     ///
     /// # Returns
     ///
-    /// The snapshot replaced by the successful update.
+    /// The snapshot replaced by the successful update. This returned Arc keeps
+    /// that snapshot alive while the local observation is released, so its
+    /// destructor cannot run from that release before return.
     #[must_use = "use the returned value"]
     pub fn fetch_update<F>(&self, mut f: F) -> Arc<T>
     where
@@ -198,11 +204,15 @@ impl<T> AtomicRef<T> {
     /// # Parameters
     ///
     /// * `f` - Builds a replacement snapshot from the observed Arc; contention
-    ///   may call it again after CAS failure.
+    ///   may call it again after CAS failure. A failed candidate is dropped
+    ///   before retrying with the newly observed snapshot.
     ///
     /// # Returns
     ///
-    /// The candidate Arc installed by the successful update.
+    /// The candidate Arc installed by the successful update. After publication,
+    /// the replaced snapshot is released when the local observation is dropped;
+    /// if that was its last owner and its destructor panics, the commit remains
+    /// in place but this method panics before returning the candidate.
     #[must_use = "use the returned value"]
     pub fn update_and_get<F>(&self, mut f: F) -> Arc<T>
     where
@@ -235,7 +245,12 @@ impl<T> AtomicRef<T> {
     ///
     /// `Ok(old)` after a successful update, or `Err(observed)` when the closure
     /// rejects. The error retains the rejected snapshot until its last owner
-    /// releases it.
+    /// releases it. On a failed comparison, the candidate is dropped and the
+    /// previous observation is released before the callback retries with the
+    /// newly observed Arc. A destructor panic in either release stops retries.
+    /// A callback panic leaves its attempt uncommitted. After a successful
+    /// comparison, `old` keeps the replaced snapshot alive while the local
+    /// observation is released.
     pub fn try_fetch_update<F>(&self, mut f: F) -> Result<Arc<T>, Arc<T>>
     where
         F: FnMut(&Arc<T>) -> Option<Arc<T>>,
@@ -268,7 +283,14 @@ impl<T> AtomicRef<T> {
     ///
     /// `Ok(new)` after publication, or `Err(observed)` when the closure
     /// rejects. The error retains the rejected snapshot until its last owner
-    /// releases it.
+    /// releases it. On a failed comparison, the candidate is dropped and the
+    /// previous observation is released before retrying with the newly
+    /// observed Arc; a destructor panic in either release stops retries. A
+    /// callback panic leaves its attempt uncommitted. After successful
+    /// publication, the replaced snapshot is released when the local
+    /// observation is dropped. If that was its last owner and its destructor
+    /// panics, the commit remains in place but this method panics before
+    /// returning `new`.
     pub fn try_update_and_get<F>(&self, mut f: F) -> Result<Arc<T>, Arc<T>>
     where
         F: FnMut(&Arc<T>) -> Option<Arc<T>>,
@@ -288,8 +310,15 @@ impl<T> AtomicRef<T> {
 
     /// Updates with a fallible callback and returns only the accepted result.
     ///
-    /// Contention retries the callback against the newly observed Arc. A
-    /// callback error rejects that attempt without publishing a candidate.
+    /// Contention retries the callback against the newly observed Arc. On a
+    /// failed comparison, that round's candidate and custom result are dropped
+    /// before the next callback invocation. A destructor panic while dropping
+    /// either value, or while releasing the previous observation, stops
+    /// retries. A callback panic leaves that attempt uncommitted. A callback
+    /// error rejects that attempt without a candidate; its error is returned
+    /// after the local observation is released. If a destructor panics while
+    /// releasing that snapshot, the method panics instead of returning the
+    /// error.
     ///
     /// # Type Parameters
     ///
@@ -302,7 +331,11 @@ impl<T> AtomicRef<T> {
     ///
     /// # Returns
     ///
-    /// The result from the successful attempt, or its callback error.
+    /// The result from the successful attempt, or its callback error. After a
+    /// successful commit, the old snapshot is released with the local
+    /// observation; if it was the last owner and its destructor panics, the
+    /// commit remains in place but the method panics before returning the
+    /// custom result.
     pub fn try_update_with<F, R, E>(&self, mut f: F) -> Result<R, E>
     where
         F: FnMut(&Arc<T>) -> Result<(Arc<T>, R), E>,
