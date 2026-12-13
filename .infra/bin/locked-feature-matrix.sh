@@ -37,6 +37,19 @@ import re
 import sys
 from pathlib import Path
 
+def valid_feature_selector(value):
+    component = r"[A-Za-z0-9_-]+"
+    if re.fullmatch(rf"dep:{component}", value):
+        return True
+    if value.count("/") > 1:
+        return False
+    if "/" in value:
+        dependency, feature = value.split("/", 1)
+        if dependency.endswith("?"):
+            dependency = dependency[:-1]
+        return bool(re.fullmatch(component, dependency) and re.fullmatch(component, feature))
+    return bool(re.fullmatch(component, value))
+
 path = Path(sys.argv[1])
 try:
     data = json.loads(path.read_text())
@@ -48,24 +61,26 @@ checks = data["checks"]
 if not isinstance(checks, list) or len(checks) != 2:
     raise SystemExit("unsupported cargo matrix checks")
 expected = {
-    "default": (True, []),
-    "no-default-features": (False, []),
+    "default": True,
+    "no-default-features": False,
 }
 seen = set()
 for check in checks:
     if not isinstance(check, dict) or set(check) != {"name", "commands", "defaultFeatures", "features"}:
         raise SystemExit("unsupported cargo matrix check fields")
     name = check["name"]
-    if name not in expected or name in seen:
+    if not isinstance(name, str) or name not in expected or name in seen:
         raise SystemExit(f"unsupported or duplicate cargo matrix row: {name!r}")
     if check["commands"] != ["check", "test", "doc"]:
         raise SystemExit(f"unsupported commands for matrix row {name}")
-    default_features, allowed_features = expected[name]
+    default_features = expected[name]
     features = check["features"]
     if check["defaultFeatures"] is not default_features or not isinstance(features, list):
         raise SystemExit(f"unsupported feature configuration for matrix row {name}")
-    if features != allowed_features or any(not isinstance(feature, str) or not re.fullmatch(r"[A-Za-z0-9_+.-]+", feature) for feature in features):
-        raise SystemExit(f"unsupported features for matrix row {name}")
+    if any(not isinstance(feature, str) or not valid_feature_selector(feature) for feature in features):
+        raise SystemExit(f"invalid Cargo feature selector for matrix row {name}")
+    if len(features) != len(set(features)):
+        raise SystemExit(f"duplicate Cargo feature selector for matrix row {name}")
     seen.add(name)
     print(name)
 if seen != set(expected):
@@ -81,6 +96,19 @@ import re
 import sys
 from pathlib import Path
 
+def valid_feature_selector(value):
+    component = r"[A-Za-z0-9_-]+"
+    if re.fullmatch(rf"dep:{component}", value):
+        return True
+    if value.count("/") > 1:
+        return False
+    if "/" in value:
+        dependency, feature = value.split("/", 1)
+        if dependency.endswith("?"):
+            dependency = dependency[:-1]
+        return bool(re.fullmatch(component, dependency) and re.fullmatch(component, feature))
+    return bool(re.fullmatch(component, value))
+
 matrix = json.loads(Path(sys.argv[1]).read_text())
 name = sys.argv[2]
 for row in matrix["checks"]:
@@ -90,8 +118,10 @@ for row in matrix["checks"]:
         if not row["defaultFeatures"]:
             print("--no-default-features")
         features = row["features"]
-        if not all(isinstance(feature, str) and re.fullmatch(r"[A-Za-z0-9_+.-]+", feature) for feature in features):
-            raise SystemExit(f"unsupported features for matrix row: {name}")
+        if any(not isinstance(feature, str) or not valid_feature_selector(feature) for feature in features):
+            raise SystemExit(f"invalid Cargo feature selector for matrix row: {name}")
+        if len(features) != len(set(features)):
+            raise SystemExit(f"duplicate Cargo feature selector for matrix row: {name}")
         if features:
             print("--features")
             print(",".join(features))

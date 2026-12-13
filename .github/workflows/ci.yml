@@ -30,6 +30,7 @@ jobs:
         run: ./.infra/bin/locked-feature-matrix.sh preflight
 
   locked-feature-matrix:
+    name: rust-ci / Feature matrix (${{ matrix.row }})
     needs: locked-feature-preflight
     runs-on: ubuntu-latest
     strategy:
