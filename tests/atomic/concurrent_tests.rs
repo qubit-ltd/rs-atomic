@@ -403,12 +403,8 @@ fn test_concurrent_bitwise() {
         handle.join().unwrap();
     }
 
-    let result = atomic.load();
-    // Check that all bits were set
-    for i in 0..NUM_THREADS.min(32) {
-        let bit = 1u32 << i;
-        assert_eq!(result & bit, bit);
-    }
+    let expected = (0..NUM_THREADS).fold(0u32, |bits, i| bits | (1u32 << (i % 32)));
+    assert_eq!(atomic.load(), expected);
 }
 
 // Test memory ordering visibility
