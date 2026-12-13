@@ -8,9 +8,16 @@
 ./.infra/bin/coverage.sh
 ```
 
-生成的报告包括 HTML 报告和项目根目录下的机器可读 `coverage.json`。覆盖率门禁要求
-函数覆盖率 ≥95%、行覆盖率 >90%、区域覆盖率 >85%；收集失败或未达到门槛时脚本返回
-非零状态。
+脚本会生成以下报告（路径相对于仓库根目录）：
+
+- `coverage.json`
+- `coverage.txt`
+- `lcov.info`
+- `target/llvm-cov/cobertura.xml`
+- `target/llvm-cov/html/index.html`
+
+覆盖率门禁要求函数覆盖率 ≥95%、行覆盖率 >90%、区域覆盖率 >85%；收集失败或未达到
+门槛时脚本返回非零状态。
 
 ## 聚焦测试
 
