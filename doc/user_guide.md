@@ -52,23 +52,38 @@ Use `Atomic<T>` for primitive values and arithmetic. Its `fetch_*` methods retur
 
 For a state count that must not wrap, use `AtomicCount` or `AtomicSignedCount`. Their successful transition methods return the new count, and their try methods report bounds without changing the stored value. Ordinary checked transitions panic on overflow/underflow; avoid calling those methods from `Drop` if a panic could abort cleanup or cause a second panic.
 
-A `const` static can use a concrete type from `atomic::primitive`, for example `AtomicU64::const_new`. Generic `Atomic<T>::new` is the normal runtime constructor. The concrete wrappers expose standard atomic accessors only where a corresponding standard type exists and the target supports it.
+Use `AtomicU64::const_new` from `atomic::primitive` in a static initializer; generic `Atomic<T>::new` is the normal runtime constructor. Standard accessors depend on both the type and compilation target. `as_std_atomic()` exposes a matching standard integer or bool atomic when supported. `as_std_bits()` exposes the integer bit storage for float atomics, not a standard float atomic. The 128-bit types use `portable-atomic` and have no matching std atomic accessor; a portable fallback on any width may use locks when the target lacks native support.
 
 ## Allocate, count, and choose arithmetic policy
 
 Primitive integer `fetch_add`, `fetch_sub`, `fetch_inc`, and `fetch_dec` wrap like Rust atomic integer operations. This is suitable for metrics whose modulo behavior is acceptable, not for a finite ID namespace. Checked `try_fetch_add` and `try_fetch_sub` reject arithmetic overflow; `try_fetch_add_up_to` and `try_fetch_sub_down_to` additionally enforce inclusive candidate thresholds. A threshold equal to the candidate is accepted. The old value returned by a `fetch_*` method is not the new count; use `*_and_get` when the application needs the committed value.
 
-For example, `AtomicCount::new(6).try_add_up_to(4, 10)` succeeds with new value `10`; another increment at the limit returns an error. Zero increments are valid and leave the value unchanged. A zero count cannot be decremented. Handle the returned error as a business branch rather than reloading and guessing whether another worker changed the value. See the API docs for the complete method set and signed/unsigned bounds.
+For example, `assert_eq!(AtomicCount::new(6).try_add_up_to(0, 5), Err(6))` rejects because the unchanged candidate is above the bound. `assert_eq!(AtomicCount::new(6).try_add_up_to(0, 6), Ok(6))` accepts and still performs the read-modify-write operation. By comparison, `try_add_up_to(4, 10)` returns `Ok(10)`. Bounds include the endpoint, and a zero count cannot be decremented. Handle rejection as a business branch rather than reloading and guessing whether another worker changed the value. See the API docs for the complete method set and signed/unsigned bounds.
 
 ## Elect one worker with a boolean flag
 
 The [boolean flag example](../examples/boolean_flag.rs) shares `Atomic<bool>` through `Arc` and lets each worker try the strong compare-and-exchange from `false` to `true`. Exactly one worker can win that transition; the example asserts one winner. Winning means the worker claimed the action, not that the action completed. If the process can fail between claim and completion, a boolean flag alone cannot recover the work. Represent claim and completion separately or use a durable work queue.
 
+For an ordered boolean bitwise transition, use the general update callback:
+
+```rust
+use qubit_atomic::atomic::RmwOrder;
+use qubit_atomic::Atomic;
+
+let flag = Atomic::new(true);
+let mask = false;
+let old = flag.rmw(RmwOrder::AcqRel).fetch_update(|old| old & mask);
+assert!(old);
+assert!(!flag.load());
+```
+
+This returns the old value. `RmwOrder` selects the read-modify-write ordering, and contention may cause the callback to run again after a failed compare-exchange; keep external side effects out of it.
+
 Read-only loads and stores use Acquire and Release by default. RMW views select Relaxed, Acquire, Release, AcqRel, or SeqCst behavior using the supported order pairs; failure of compare-exchange performs a load and cannot use Release or AcqRel. SeqCst adds a single global order among SeqCst operations, but does not make unrelated non-atomic accesses safe without a correct synchronization relationship. Prefer the weakest ordering justified by the protocol; do not weaken an existing protocol mechanically.
 
 ## Update only when a condition still holds
 
-Strong compare-exchange returns `Result<observed, actual>`: `Ok` means the write occurred and contains the replaced value; `Err` contains the value that prevented the update. Weak compare-exchange can fail spuriously, so its result must be matched even when the returned actual value appears equal to the expected one. The `compare_set` names from 0.18 are replaced by the `compare_exchange` names.
+`compare_exchange` returns `Result<observed, actual>`: `Ok` means the write occurred and contains the replaced value; `Err` contains the value that prevented the update. `compare_set` instead returns `Result<(), actual>`, and the strong convenience method `compare_and_exchange` returns the observed value directly. Weak `compare_exchange_weak`, `compare_set_weak`, and `compare_and_exchange_weak` return `Result` because weak CAS can fail spuriously; match that result even when the returned actual value appears equal to the expected one.
 
 `fetch_update` retries until a candidate commits and returns the replaced observed value. `update_and_get` returns the committed candidate. Their closures are `FnMut` and may run more than once. The closures for `try_fetch_update` and `try_update_and_get` return `Some(candidate)` to attempt an update or `None` to reject; the public methods return `Err(observed_value)` on rejection. `try_update_with` can return a business error while leaving the state unchanged. Place external effects after success, and carry a needed result out of the successful closure instead of doing a second load.
 
@@ -90,20 +105,20 @@ The [reference example](../examples/reference.rs) stores immutable configuration
 
 ## Migrate from 0.18.x
 
-First search all integer increment/decrement/add/sub calls. In 0.19, `fetch_inc`, `fetch_dec`, `fetch_add`, and `fetch_sub` keep their spelling but now default to AcqRel. For pure independent metrics that intentionally used Relaxed, migrate each to `.relaxed().fetch_*`. Revisit the synchronization design if the value participates in publication; measure any target-specific performance effect before making a claim.
+Search all scalar construction, arithmetic, boolean helpers, CAS/update calls, and backend accessors. In 0.19, integer `fetch_inc`, `fetch_dec`, `fetch_add`, and `fetch_sub` keep their spelling but default to AcqRel. For independent metrics that intentionally used Relaxed, migrate each call to `.relaxed().fetch_*`; preserve explicit orderings with `rmw(order)`. Check both generic `Atomic<T>` and concrete `atomic::primitive` aliases: integer-only checked, bounded, bitwise, min/max, and ordered operations are specialization methods, while numeric `fetch_add/sub` are shared generic methods. Revisit the synchronization design if the value publishes data.
 
 | 0.18 interface or assumption | 0.19 migration |
 | --- | --- |
 | Concrete scalar type; static `AtomicU64::new(v)` | Concrete types are aliases; use `AtomicU64::const_new(v)` in const context. Runtime `new` remains available. Remove duplicate trait implementations for aliases and generic wrappers. |
-| Scalar `inner()` | Use `as_std_atomic()` or `as_std_bits()` where the target exposes it; hold/use the relevant backend directly for backend-only operations. |
+| Scalar `inner()` | There is no general replacement: use `as_std_atomic()` for a matching std integer/bool atomic or `as_std_bits()` for float bit storage only on supported targets. 128-bit atomics use `portable-atomic`; fallback paths may use locks. Hold a backend directly only when backend-specific operations are required. |
 | `AtomicRef::fork()` | For an independent container, use `AtomicRef::new(current.load())`; use `Arc::clone` around the container to share that container. |
 | Old guard Arc borrow/extract methods | Use `guard.as_arc()` and `guard.into_arc()`; dereferencing now yields `T`. |
 | `try_update(f) -> Option<T>` | Use `try_fetch_update(f)`; add `.ok()` only if discarding the rejected value is intentional. |
 | `try_update_and_get(f) -> Option<T>` | Name remains; rejection is now `Result` and retains the rejected input. |
-| `compare_set`, `compare_set_weak` | Use `compare_exchange` and `compare_exchange_weak`; map success to unit only when the replaced value is unnecessary. |
-| `compare_and_exchange`, `compare_and_exchange_weak` | Use the standard spelling `compare_exchange` and `compare_exchange_weak`, matching the `Result` explicitly. |
+| `compare_set`, `compare_set_weak` | The names remain available and return `Result<(), actual>`. Use `compare_exchange` variants when the replaced value is needed. |
+| `compare_and_exchange`, `compare_and_exchange_weak` | Both names remain: strong `compare_and_exchange` returns a bare observed value; weak returns `Result<old, actual>`. `compare_exchange` and `compare_exchange_weak` both return `Result<old, actual>`. Preserve the chosen result shape when migrating. |
 | `fetch_*_with_ordering` | Use `rmw(order).fetch_*` and preserve the intended ordering pair. |
-| Boolean `set_if_false` and similar helpers | Express the source and destination explicitly with strong compare-exchange. |
+| Boolean `set_if_false` / `set_if_true` | These convenience methods remain and return `Result<(), actual>`. Use strong `compare_set` for another one-shot state transition, or `rmw(order).fetch_update(|old| ...)` for an ordered computed transition. |
 | Integer `fetch_mul/div` | Use `fetch_update(|x| x.wrapping_mul(k))` or the corresponding division; separately preserve the chosen divide-by-zero behavior. |
 | Float `fetch_mul/div` | Use `fetch_update(|x| x * k)` or the corresponding division. |
 | `fetch_accumulate(v, f)`, `accumulate_and_get` | Use `fetch_update(|x| f(x, v))` or `update_and_get`. |

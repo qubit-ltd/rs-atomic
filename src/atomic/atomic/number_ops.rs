@@ -24,8 +24,11 @@ where
 {
     /// Adds `delta` and returns the previous value.
     ///
-    /// Integer arithmetic wraps on overflow. Uses the backend's default
-    /// read-modify-write ordering.
+    /// Integer arithmetic wraps on overflow. This generic method is available
+    /// for integer and floating-point values and uses the default read-modify-
+    /// write ordering. Integer-specific operations and explicitly ordered
+    /// integer arithmetic are provided by concrete specializations and
+    /// [`Rmw`](super::super::rmw::Rmw).
     ///
     /// # Parameters
     ///
@@ -37,8 +40,11 @@ where
 
     /// Subtracts `delta` and returns the previous value.
     ///
-    /// Integer arithmetic wraps on underflow. Uses the backend's default
-    /// read-modify-write ordering.
+    /// Integer arithmetic wraps on underflow. This generic method is available
+    /// for integer and floating-point values and uses the default read-modify-
+    /// write ordering. Integer-specific operations and explicitly ordered
+    /// integer arithmetic are provided by concrete specializations and
+    /// [`Rmw`](super::super::rmw::Rmw).
     /// # Parameters
     ///
     /// * `delta` - The decrement to subtract.

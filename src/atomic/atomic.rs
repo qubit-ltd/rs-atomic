@@ -48,10 +48,13 @@ mod trait_impls;
 /// - `usize`, `isize`
 /// - `f32`, `f64`
 ///
-/// The `i128` and `u128` specializations use `portable-atomic` internally
-/// because the corresponding standard-library atomic types are not yet stable.
-/// Native lock-free support is target-dependent, and the backend fallback may
-/// use locks on targets without suitable atomic instructions.
+/// The `i128` and `u128` specializations use `portable-atomic`; they have no
+/// matching standard-library atomic types. Other widths use a standard atomic
+/// backend only when that type is supported for the compilation target. Native
+/// lock-free support is target-dependent, and portable backends may use locks
+/// when suitable atomic instructions are unavailable. The `as_std_atomic` and
+/// `as_std_bits` accessors are consequently available only for supported
+/// target/type combinations; float accessors expose their integer bit storage.
 ///
 /// # Specialization API
 ///
@@ -66,6 +69,12 @@ mod trait_impls;
 /// | `Atomic<u8>`, `Atomic<u16>`, `Atomic<u32>`, `Atomic<u64>`, `Atomic<u128>`, `Atomic<usize>` | `fetch_add`, `fetch_sub`, checked/saturating arithmetic, bounded operations, `fetch_inc`, `fetch_dec`, bitwise operations, `fetch_min`, `fetch_max` |
 /// | `Atomic<f32>`, `Atomic<f64>` | `fetch_add`, `fetch_sub`, conditional updates |
 ///
+/// Generic `fetch_add` and `fetch_sub` are shared by numeric values. Integer-
+/// only checked, saturating, bounded, bitwise, min/max and increment/decrement
+/// operations are implemented for concrete integer specializations. Ordered
+/// integer arithmetic is available on [`Rmw`] views where that operation is
+/// supported; this does not create an ordered variant for every method.
+///
 /// All supported specializations also provide [`new`](Self::new),
 /// [`load`](Self::load), [`store`](Self::store), [`swap`](Self::swap),
 /// [`compare_set`](Self::compare_set),
@@ -75,7 +84,15 @@ mod trait_impls;
 /// [`update_and_get`](Self::update_and_get),
 /// [`try_fetch_update`](Self::try_fetch_update),
 /// [`try_update_and_get`](Self::try_update_and_get), and
-/// [`try_update_with`](Self::try_update_with).
+/// [`try_update_with`](Self::try_update_with). Strong
+/// [`compare_exchange`](Self::compare_exchange) returns `Result<old, actual>`,
+/// while the convenience [`compare_and_exchange`](Self::compare_and_exchange)
+/// returns the observed value directly. Weak `compare_and_exchange_weak`
+/// returns `Result<old, actual>` so a spurious failure is distinguishable.
+/// Boolean `set_if_false` and `set_if_true` remain convenience methods returning
+/// `Result<(), actual>`; use conditional update when a different transition is
+/// needed. Removed legacy spellings and wrapper entry points are not aliases in
+/// the current API; see the migration guide for their replacements.
 ///
 /// Integer arithmetic operations intentionally follow Rust atomic integer
 /// semantics and wrap on overflow and underflow. Use [`crate::AtomicCount`] or
@@ -110,6 +127,21 @@ mod trait_impls;
 /// let flag = Atomic::new(false);
 /// assert_eq!(flag.fetch_set(), false);
 /// assert!(flag.load());
+/// ```
+///
+/// An ordered boolean bitwise update can use the general update operation. It
+/// returns the old value; the selected ordering applies to the RMW, and the
+/// callback may run more than once if a compare-exchange attempt is retried.
+///
+/// ```rust
+/// use qubit_atomic::atomic::RmwOrder;
+/// use qubit_atomic::Atomic;
+///
+/// let flag = Atomic::new(true);
+/// let mask = false;
+/// let old = flag.rmw(RmwOrder::AcqRel).fetch_update(|old| old & mask);
+/// assert!(old);
+/// assert!(!flag.load());
 /// ```
 ///
 /// When the value type is ambiguous (for example integer literals), specify

@@ -1,4 +1,4 @@
-> 本设计说明记录 0.19 API 的决策。当前用法请参阅[中文使用手册](user_guide.zh_CN.md)。0.19 中文设计文档继续作为历史决策记录保留。
+> **历史设计记录：** 本文记录 0.19 API 的设计决策。当前 API 行为和迁移说明请参阅[中文使用手册](user_guide.zh_CN.md)。
 
 > 本设计说明记录 0.19 API 的决策。当前用法请参阅[中文使用手册](user_guide.zh_CN.md)。0.19 中文设计文档继续作为历史决策记录保留。
 
@@ -15,12 +15,12 @@ rustdoc 与 `README.zh_CN.md` 为准；本文只保留语义边界和设计理�
 
 - 为常见场景隐藏显式内存序；
 - 提供接近 JDK atomic 的高层操作；
-- 通过有序 helper 和 `inner()` 保留高级出口；
+- 通过有序视图和目标限定的标准访问器保留高级出口；
 - 让返回值语义清晰、稳定、可预测；
 - 当值表示并发状态而不是纯指标时，避免静默 wrap。
 
 本 crate 优先保持公共 API 紧凑，不追求为每个方法提供所有 ordering 变体。需要完全
-自定义内存序时，调用方可以使用 `inner()`。
+需要指定顺序时，可对支持的操作使用 `rmw(order)`。本文记录的通用 `inner()` 出口已从当前 API 移除；std 访问器受目标和类型限制。
 
 ## 公共类型模型
 
@@ -29,13 +29,13 @@ rustdoc 与 `README.zh_CN.md` 为准；本文只保留语义边界和设计理�
 | 类型 | 目的 |
 | --- | --- |
 | `Atomic<T>` | 支持的基础值类型的泛型入口。 |
-| `atomic::primitive::*` | 提供 `const fn new`，用于静态初始化。 |
+| `atomic::primitive::*` | 具体名称是类型别名，提供 `const_new` 用于静态初始化。 |
 | `AtomicRef<T>` | 原子替换 `Arc<T>`，并支持指针身份 CAS。 |
 | `AtomicCount` / `AtomicSignedCount` | 用于状态计数和差值的 checked counter。 |
 | `ArcAtomic*` | 对应 atomic container 的共享所有权封装。 |
 
-基础值默认使用 `Atomic<T>`。具体 primitive wrapper 放在 `atomic::primitive` 下，
-这样既保留静态初始化能力，也避免根 API 过宽。
+基础值默认使用 `Atomic<T>`。`atomic::primitive` 下的具体名称是类型别名，静态初始化使用
+`const_new`，同时避免根 API 过宽。
 
 ## 返回值语义
 
@@ -48,8 +48,9 @@ rustdoc 与 `README.zh_CN.md` 为准；本文只保留语义边界和设计理�
 | `try_update` / `try_update_and_get` | 用户回调拒绝当前值时返回 `None`。 |
 | checked counter 的 `try_*` 方法 | `None` 表示整次调用未提交写入（越界 panic 也同样未提交）；拒绝轮跳过 CAS，但此前的轮次可能已执行失败 CAS。 |
 | `compare_set*` | 返回 `Result<(), actual>`，显式表达成功失败。 |
-| `compare_and_exchange` | 返回观察到的值，保留 JDK 风格的便利形态。 |
-| `compare_and_exchange_weak` | 返回 `Result<observed, actual>`，让 weak CAS 成功显式可见。 |
+| `compare_exchange` | 强 CAS 返回 `Result<旧值, actual>`。 |
+| `compare_and_exchange` | 保留强 CAS 裸观察值的便捷形状。 |
+| `compare_and_exchange_weak` | 返回 `Result<旧值, actual>`，显式表达 weak CAS 可能虚假失败。 |
 
 weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸值：返回值等于
 `current` 并不能证明写入成功。`Result` 形状既保留观察值，又让成功和失败无歧义。
@@ -82,7 +83,7 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 但不保证是全局最新值。
 
 这是易用性默认值，不表示所有工作负载都必须使用这些内存序。性能敏感场景可以使用有序
-整数 helper 或 `inner()`。
+整数有序 helper。通用 `inner()` 已从当前 API 移除。
 
 ## 整数语义
 

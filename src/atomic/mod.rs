@@ -7,6 +7,15 @@
 // =============================================================================
 
 //! Atomic value wrappers, counters, and reference helpers.
+//!
+//! Concrete names under [`crate::atomic::primitive`] are aliases for [`Atomic<T>`]. Their
+//! `const_new` constructors support static initialization; runtime construction
+//! normally uses [`Atomic::new`]. Standard atomic accessors are target- and
+//! type-dependent: `as_std_atomic` exposes a matching standard scalar atomic,
+//! while float `as_std_bits` accessors expose the underlying integer bit
+//! storage. The 128-bit aliases use `portable-atomic` and do not expose std
+//! atomic accessors. Portable fallbacks may use locks when the target lacks
+//! native atomic instructions.
 
 #[macro_use]
 mod macros;
@@ -66,7 +75,7 @@ pub use snapshot_guard::SnapshotGuard;
 ///
 /// Prefer [`Atomic<T>`](Atomic) for normal usage. These concrete wrappers are
 /// exposed under an explicit module path so callers opt into them intentionally
-/// when they need a `const fn new` constructor.
+/// when they need a `const_new` constructor for static initialization.
 pub mod primitive {
 
     pub use super::atomic_bool_backend::AtomicBool;

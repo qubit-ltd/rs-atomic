@@ -52,23 +52,38 @@ fn main() {
 
 如果计数表示状态，溢出或下溢就不该环绕，选 `AtomicCount` 或 `AtomicSignedCount`。它们成功时返回更新后的计数，try 方法则在越界时报告错误且不改变值。普通检查式操作会在溢出或下溢时 panic；若析构期间 panic 会中断清理或造成二次 panic，就不要在 `Drop` 中调用这类方法。
 
-静态初始化可用 `atomic::primitive` 下的具体类型，例如 `AtomicU64::const_new`。运行期通常使用泛型构造函数 `Atomic<T>::new`。具体包装类型只在对应标准类型存在且目标支持时，才提供标准库原子访问器。
+静态初始化使用 `atomic::primitive` 下的具体类型及其 `const_new`，例如 `AtomicU64::const_new`；运行期通常使用泛型构造函数 `Atomic<T>::new`。标准库访问器同时受类型和编译目标约束：支持时，`as_std_atomic()` 暴露匹配的标准整数或 bool 原子；浮点类型的 `as_std_bits()` 暴露底层整数位存储，不是标准浮点原子。128 位类型使用 `portable-atomic`，没有对应的 std 原子访问器；任意宽度在目标缺少原生指令时，portable fallback 可能使用锁。
 
 ## 分配、计数与算术策略
 
 整数 `fetch_add`、`fetch_sub`、`fetch_inc`、`fetch_dec` 遵循 Rust 原子整数的环绕行为。若指标允许模数回绕，这种语义很合适；有限编号空间则不适用。`try_fetch_add` 和 `try_fetch_sub` 会在算术溢出时拒绝；无符号 `try_fetch_add_up_to`、`try_fetch_sub_down_to` 还会检查候选值的阈值。候选值恰好等于阈值时算成功。`fetch_*` 返回旧值而不是新计数；业务需要提交后的值时应选 `*_and_get`。
 
-例如，`AtomicCount::new(6).try_add_up_to(4, 10)` 成功并返回新值 `10`；达到上限后再递增会返回错误。增量为零是合法操作，值保持不变。零值不能递减。应用应处理调用返回的错误分支，不要重新读取并猜测期间是否有其他线程改变过状态。完整方法列表及有符号/无符号边界见 API 文档。
+例如，`assert_eq!(AtomicCount::new(6).try_add_up_to(0, 5), Err(6))` 会拒绝，因为未变化的候选值仍超过边界；`assert_eq!(AtomicCount::new(6).try_add_up_to(0, 6), Ok(6))` 会接受，而且仍执行读改写操作。相比之下，`try_add_up_to(4, 10)` 返回 `Ok(10)`。边界包含端点，零值不能递减。应用应处理拒绝分支，不要重新读取并猜测期间是否有其他线程改变过状态。完整方法列表及有符号/无符号边界见 API 文档。
 
 ## 用布尔标志选出一个工作线程
 
 [布尔标志示例](../examples/boolean_flag.rs)通过 `Arc` 共享 `Atomic<bool>`，让每个工作线程尝试把状态从 `false` 强比较交换为 `true`。只有一个线程能赢得这次状态迁移，示例也会断言胜者恰好一个。抢到执行权并不代表任务已经完成。如果进程可能在领取之后、完成之前退出，单个布尔值无法恢复任务；应分别表示领取和完成状态，或使用持久化任务队列。
 
+有序布尔位运算可用通用更新回调表达：
+
+```rust
+use qubit_atomic::atomic::RmwOrder;
+use qubit_atomic::Atomic;
+
+let flag = Atomic::new(true);
+let mask = false;
+let old = flag.rmw(RmwOrder::AcqRel).fetch_update(|old| old & mask);
+assert!(old);
+assert!(!flag.load());
+```
+
+此方法返回旧值。`RmwOrder` 选择读改写顺序；比较交换失败并重试时闭包可能再次运行，因此不要在闭包中执行外部副作用。
+
 只读 load 和写入 store 默认分别采用 Acquire 与 Release。RMW 视图可在支持的顺序对中选择 Relaxed、Acquire、Release、AcqRel 或 SeqCst；比较交换失败时实际执行读取，因此失败顺序不能是 Release 或 AcqRel。SeqCst 为 SeqCst 操作建立统一全序，但不能在缺少正确同步关系时让普通非原子访问自动安全。应依据协议选择足够的内存序，不要机械削弱已有顺序。
 
 ## 条件满足时才更新
 
-强比较交换返回 `Result<observed, actual>`：`Ok` 表示写入成功，携带被替换的值；`Err` 携带阻止本次更新的实际值。弱比较交换可能虚假失败，即使返回的实际值看起来等于 expected，也必须检查 `Result`。0.18 的 `compare_set` 名称已由 `compare_exchange` 替代。
+`compare_exchange` 返回 `Result<observed, actual>`：`Ok` 表示写入成功并携带被替换的值；`Err` 携带阻止本次更新的实际值。`compare_set` 则返回 `Result<(), actual>`；强便捷方法 `compare_and_exchange` 直接返回观察值。弱 `compare_exchange_weak`、`compare_set_weak` 和 `compare_and_exchange_weak` 都返回 `Result`，因为 weak CAS 可能虚假失败；即使实际值看起来等于 expected，也必须检查结果。
 
 `fetch_update` 会不断尝试，直到候选值提交，并返回被替换的观察值；`update_and_get` 返回提交的新值。两者的闭包都是 `FnMut`，竞争时可能执行多次。`try_fetch_update` 和 `try_update_and_get` 的闭包用 `Some(candidate)` 尝试提交候选值，用 `None` 拒绝；拒绝时公共方法返回 `Err(observed_value)`。`try_update_with` 可返回业务错误且保持状态不变。外部副作用放在成功返回之后。需要随结果返回的数据应从成功闭包带出，不要再 load 一次。
 
@@ -90,18 +105,18 @@ fn main() {
 
 ## 从 0.18.x 迁移
 
-先搜索整数自增、自减、加法和减法调用。0.19 中 `fetch_inc`、`fetch_dec`、`fetch_add`、`fetch_sub` 名称不变，但默认内存序已加强为 AcqRel。纯独立指标若明确需要旧版 Relaxed 行为，应逐处改为 `.relaxed().fetch_*`。如果值还参与发布过程，就重新检查整个同步设计；顺序变化对性能的影响应在目标平台单独测量。
+搜索标量构造、算术、bool helper、CAS/更新和后端访问器。0.19 中整数 `fetch_inc`、`fetch_dec`、`fetch_add`、`fetch_sub` 名称不变，但默认内存序已加强为 AcqRel。独立指标若明确需要 Relaxed，应逐处改为 `.relaxed().fetch_*`；保留显式顺序时使用 `rmw(order)`。同时检查泛型 `Atomic<T>` 和 `atomic::primitive` 别名：整数专属检查式、有界、位运算、min/max 及有序方法属于具体特化；数值 `fetch_add/sub` 是共享泛型方法。如果值参与发布过程，重新检查同步设计。
 
 | 0.18 接口或假设 | 0.19 迁移方式 |
 | --- | --- |
 | 具体标量类型；静态 `AtomicU64::new(v)` | 具体类型现在是别名；const 场景用 `AtomicU64::const_new(v)`。运行期仍可用 `new`。删除别名和泛型包装的重复 trait 实现。 |
-| 标量 `inner()` | 目标提供时改用 `as_std_atomic()` 或 `as_std_bits()`；仅需后端专属操作时直接持有对应后端。 |
+| 标量 `inner()` | 没有通用替代：仅在目标支持时用 `as_std_atomic()` 访问对应 std 整数/bool 原子，或用 `as_std_bits()` 访问浮点位存储。128 位使用 `portable-atomic`；fallback 可能使用锁。确需后端专属操作时直接持有后端。 |
 | `AtomicRef::fork()` | 独立容器使用 `AtomicRef::new(current.load())`；要共享容器则对容器调用 `Arc::clone`。 |
 | 旧 guard 的 Arc 借用或提取方法 | 改用 `guard.as_arc()`、`guard.into_arc()`；现在直接解引用得到 `T`。 |
 | `try_update(f) -> Option<T>` | 改用 `try_fetch_update(f)`；只有确实要丢弃拒绝值时才加 `.ok()`。 |
 | `try_update_and_get(f) -> Option<T>` | 方法名保留；拒绝结果改为 `Result` 并保留被拒绝的输入。 |
-| `compare_set`、`compare_set_weak` | 改用 `compare_exchange`、`compare_exchange_weak`；只有不需要成功返回的旧值时才 `.map(|_| ())`。 |
-| `compare_and_exchange`、`compare_and_exchange_weak` | 改用标准拼写 `compare_exchange`、`compare_exchange_weak`，并显式匹配 `Result`。 |
+| `compare_set`、`compare_set_weak` | 原名称仍保留并返回 `Result<(), actual>`；需要被替换的旧值时使用 `compare_exchange` 系列。 |
+| `compare_and_exchange`、`compare_and_exchange_weak` | 两个名称仍保留：强方法返回裸观察值，弱方法返回 `Result<old, actual>`。`compare_exchange` 系列两者均返回 `Result<old, actual>`；迁移时保留所需形状。 |
 | `fetch_*_with_ordering` | 改为 `rmw(order).fetch_*`，保留原本想要的顺序对。 |
 | 布尔 `set_if_false` 等 | 用强比较交换明确表达源状态和目标状态。 |
 | 整数 `fetch_mul/div` | 用 `fetch_update(|x| x.wrapping_mul(k))` 或相应除法；另行确认除零行为。 |
