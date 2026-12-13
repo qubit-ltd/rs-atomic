@@ -1104,17 +1104,21 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_inner_compare_exchange_weak_success() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let result = atomic.compare_exchange_weak(10, 15);
-                match result {
-                    Ok(old) => {
-                        assert_eq!(old, 10);
-                        assert_eq!(atomic.load(), 15);
-                    }
-                    Err(actual) => {
-                        assert_eq!(actual, 10);
-                        assert_eq!(atomic.load(), 10);
+                for _ in 0..128 {
+                    match atomic.compare_exchange_weak(10, 15) {
+                        Ok(old) => {
+                            assert_eq!(old, 10);
+                            assert_eq!(atomic.load(), 15);
+                            return;
+                        }
+                        Err(actual) => {
+                            assert_eq!(actual, 10);
+                            assert_eq!(atomic.load(), 10);
+                        }
                     }
                 }
+
+                panic!("weak compare-exchange did not succeed after 128 attempts");
             }
         }
     };
