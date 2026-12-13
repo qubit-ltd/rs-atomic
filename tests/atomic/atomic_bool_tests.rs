@@ -82,10 +82,7 @@ fn test_compare_and_set_success() {
 #[test]
 fn test_compare_and_set_failure() {
     let atomic = Atomic::<bool>::new(false);
-    match atomic.compare_set(true, false) {
-        Ok(_) => panic!("compare_set unexpectedly succeeded"),
-        Err(actual) => assert!(!actual),
-    }
+    assert_eq!(atomic.compare_set(true, true), Err(false));
     assert!(!atomic.load());
 }
 
@@ -259,10 +256,7 @@ fn test_compare_and_set_weak_success() {
 #[test]
 fn test_compare_and_set_weak_failure() {
     let atomic = Atomic::<bool>::new(false);
-    match atomic.compare_set_weak(true, false) {
-        Ok(_) => panic!("weak compare_set unexpectedly succeeded"),
-        Err(actual) => assert!(!actual),
-    }
+    assert_eq!(atomic.compare_set_weak(true, true), Err(false));
     assert!(!atomic.load());
 }
 
