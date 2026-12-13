@@ -192,6 +192,17 @@ fn test_try_sub_underflow_keeps_value() {
 }
 
 #[test]
+fn test_try_sub_minimum_delta() {
+    let counter = AtomicSignedCount::new(isize::MIN);
+
+    assert_eq!(counter.try_sub(isize::MIN), Some(0));
+    assert_eq!(counter.get(), 0);
+
+    assert_eq!(counter.try_sub(isize::MIN), None);
+    assert_eq!(counter.get(), 0);
+}
+
+#[test]
 fn test_sub_overflow_panics() {
     let counter = AtomicSignedCount::new(isize::MAX);
     let panic = catch_unwind(AssertUnwindSafe(|| counter.sub(-1))).expect_err("counter overflow should panic");
@@ -238,17 +249,26 @@ fn test_concurrent_add() {
     for _ in 0..THREAD_COUNT {
         let counter = Arc::clone(&counter);
         handles.push(thread::spawn(move || {
-            for _ in 0..ITERATIONS {
-                let _ = counter.add(1);
-            }
+            (0..ITERATIONS).map(|_| counter.add(1)).collect::<Vec<_>>()
         }));
     }
 
-    for handle in handles {
-        handle.join().expect("signed counter add thread should not panic");
-    }
+    let mut returned_values = handles
+        .into_iter()
+        .flat_map(|handle| {
+            handle
+                .join()
+                .expect("signed counter add thread should not panic")
+        })
+        .collect::<Vec<_>>();
+    returned_values.sort_unstable();
 
-    assert_eq!(counter.get(), (THREAD_COUNT * ITERATIONS) as isize);
+    let total_operations = THREAD_COUNT * ITERATIONS;
+    assert_eq!(
+        returned_values,
+        (1..=total_operations as isize).collect::<Vec<_>>()
+    );
+    assert_eq!(counter.get(), total_operations as isize);
 }
 
 #[test]

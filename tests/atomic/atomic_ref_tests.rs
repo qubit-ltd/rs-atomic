@@ -721,11 +721,17 @@ fn test_trait_atomic_compare_exchange() {
 #[test]
 fn test_trait_atomic_compare_exchange_failure() {
     fn test_atomic(atomic: &AtomicRef<i32>) {
-        atomic.store(Arc::new(10));
-        let wrong = Arc::new(999);
-        let prev = atomic.compare_and_exchange(&wrong, Arc::new(20));
-        assert_eq!(*prev, 10);
-        assert_eq!(*atomic.load(), 10);
+        let original = Arc::new(10);
+        atomic.store(Arc::clone(&original));
+        let expected = Arc::new(10);
+        let candidate = Arc::new(20);
+
+        let returned = atomic.compare_and_exchange(&expected, Arc::clone(&candidate));
+        let current = atomic.load();
+
+        assert!(Arc::ptr_eq(&returned, &original));
+        assert!(Arc::ptr_eq(&current, &original));
+        assert!(!Arc::ptr_eq(&current, &candidate));
     }
 
     let atomic = AtomicRef::new(Arc::new(0));
