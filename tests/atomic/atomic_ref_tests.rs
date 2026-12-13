@@ -69,7 +69,7 @@ fn test_compare_set_candidate_drop_panic_keeps_original_reference() {
     let candidate = Arc::new(DropPanicOnce::armed("failed candidate"));
 
     let result = catch_unwind(AssertUnwindSafe(|| {
-        atomic.compare_set(&wrong, candidate);
+        let _ = atomic.compare_set(&wrong, candidate);
     }));
 
     assert_eq!(panic_source(&result), Some("failed candidate"));
@@ -95,7 +95,7 @@ fn test_update_callback_panic_leaves_candidate_unpublished() {
     let atomic = AtomicRef::new(Arc::clone(&current));
 
     let result = catch_unwind(AssertUnwindSafe(|| {
-        atomic.fetch_update(|_| {
+        let _ = atomic.fetch_update(|_| {
             let _candidate = Arc::clone(&candidate);
             panic_any("update callback");
         });
@@ -114,7 +114,7 @@ fn test_retry_drop_panics_stop_before_callback_reinvocation() {
     let candidate_calls = Cell::new(0);
     let candidate_competing = Arc::clone(&competing);
     let candidate_result = catch_unwind(AssertUnwindSafe(|| {
-        candidate_atomic.fetch_update(|_| {
+        let _ = candidate_atomic.fetch_update(|_| {
             candidate_calls.set(candidate_calls.get() + 1);
             candidate_atomic.store(Arc::clone(&candidate_competing));
             Arc::new(DropPanicOnce::armed("retry candidate"))
@@ -130,7 +130,7 @@ fn test_retry_drop_panics_stop_before_callback_reinvocation() {
     let snapshot_calls = Cell::new(0);
     let snapshot_competing = Arc::clone(&competing);
     let snapshot_result = catch_unwind(AssertUnwindSafe(|| {
-        snapshot_atomic.fetch_update(|_| {
+        let _ = snapshot_atomic.fetch_update(|_| {
             snapshot_calls.set(snapshot_calls.get() + 1);
             snapshot_atomic.store(Arc::clone(&snapshot_competing));
             Arc::new(DropPanicOnce::inert("discarded candidate"))
