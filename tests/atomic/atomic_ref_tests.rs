@@ -116,6 +116,89 @@ fn test_update_callback_panic_leaves_candidate_unpublished() {
 }
 
 #[test]
+fn test_update_callback_capture_drop_panic_keeps_successful_commit() {
+    let initial = Arc::new(1);
+    let candidate = Arc::new(2);
+    let atomic = AtomicRef::new(Arc::clone(&initial));
+    let (capture, disarm) = DropPanicOnce::armed("callback capture");
+    let callback_candidate = Arc::clone(&candidate);
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let _ = atomic.fetch_update(move |_| {
+            let _ = &capture;
+            Arc::clone(&callback_candidate)
+        });
+    }));
+
+    disarm.store(false, Ordering::SeqCst);
+    assert_eq!(panic_source(&result), Some("callback capture"));
+    assert!(Arc::ptr_eq(&atomic.load(), &candidate));
+}
+
+#[test]
+fn test_update_callback_capture_drop_panic_after_rejection_keeps_write() {
+    let initial = Arc::new(DropPanicOnce::inert("initial"));
+    let replacement = Arc::new(DropPanicOnce::inert("replacement"));
+    let atomic = AtomicRef::new(Arc::clone(&initial));
+    let (capture, disarm) = DropPanicOnce::armed("rejected callback capture");
+    let atomic_ref = &atomic;
+    let callback_replacement = Arc::clone(&replacement);
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let _ = atomic.try_update(move |_| {
+            let _ = &capture;
+            atomic_ref.store(Arc::clone(&callback_replacement));
+            None
+        });
+    }));
+
+    disarm.store(false, Ordering::SeqCst);
+    assert_eq!(panic_source(&result), Some("rejected callback capture"));
+    assert!(Arc::ptr_eq(&atomic.load(), &replacement));
+}
+
+#[test]
+fn test_try_update_rejected_snapshot_drop_panic_keeps_callback_write() {
+    let (initial, disarm) = DropPanicOnce::armed("rejected try_update snapshot");
+    let initial = Arc::new(initial);
+    let replacement = Arc::new(DropPanicOnce::inert("replacement"));
+    let atomic = AtomicRef::new(initial);
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let _ = atomic.try_update(|_| {
+            atomic.store(Arc::clone(&replacement));
+            None
+        });
+    }));
+
+    disarm.store(false, Ordering::SeqCst);
+    assert_eq!(panic_source(&result), Some("rejected try_update snapshot"));
+    assert!(Arc::ptr_eq(&atomic.load(), &replacement));
+}
+
+#[test]
+fn test_try_update_and_get_rejected_snapshot_drop_panic_keeps_callback_write() {
+    let (initial, disarm) = DropPanicOnce::armed("rejected try_update_and_get snapshot");
+    let initial = Arc::new(initial);
+    let replacement = Arc::new(DropPanicOnce::inert("replacement"));
+    let atomic = AtomicRef::new(initial);
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let _ = atomic.try_update_and_get(|_| {
+            atomic.store(Arc::clone(&replacement));
+            None
+        });
+    }));
+
+    disarm.store(false, Ordering::SeqCst);
+    assert_eq!(
+        panic_source(&result),
+        Some("rejected try_update_and_get snapshot")
+    );
+    assert!(Arc::ptr_eq(&atomic.load(), &replacement));
+}
+
+#[test]
 fn test_retry_drop_panics_stop_before_callback_reinvocation() {
     let competing = Arc::new(DropPanicOnce::inert("competing"));
 
@@ -338,17 +421,18 @@ fn test_fetch_update_returns_old_value_and_stores_new_value() {
         value: 42,
         name: "test".to_string(),
     });
-    let atomic = AtomicRef::new(data);
-
-    let old = atomic.fetch_update(|current| {
-        Arc::new(TestData {
-            value: current.value * 2,
-            name: format!("{}_updated", current.name),
-        })
+    let candidate = Arc::new(TestData {
+        value: 84,
+        name: "test_updated".to_string(),
     });
+    let atomic = AtomicRef::new(Arc::clone(&data));
 
+    let old = atomic.fetch_update(|_| Arc::clone(&candidate));
+
+    assert!(Arc::ptr_eq(&old, &data));
     assert_eq!(old.value, 42);
     assert_eq!(old.name, "test");
+    assert!(Arc::ptr_eq(&atomic.load(), &candidate));
     assert_eq!(atomic.load().value, 84);
     assert_eq!(atomic.load().name, "test_updated");
 }
@@ -359,17 +443,18 @@ fn test_update_and_get_returns_stored_value() {
         value: 42,
         name: "test".to_string(),
     });
-    let atomic = AtomicRef::new(data);
-
-    let new = atomic.update_and_get(|current| {
-        Arc::new(TestData {
-            value: current.value * 2,
-            name: format!("{}_updated", current.name),
-        })
+    let candidate = Arc::new(TestData {
+        value: 84,
+        name: "test_updated".to_string(),
     });
+    let atomic = AtomicRef::new(Arc::clone(&data));
 
+    let new = atomic.update_and_get(|_| Arc::clone(&candidate));
+
+    assert!(Arc::ptr_eq(&new, &candidate));
     assert_eq!(new.value, 84);
     assert_eq!(new.name, "test_updated");
+    assert!(Arc::ptr_eq(&atomic.load(), &candidate));
     assert_eq!(atomic.load().value, 84);
     assert_eq!(atomic.load().name, "test_updated");
 }
@@ -380,16 +465,20 @@ fn test_try_update_success_and_reject() {
         value: 42,
         name: "test".to_string(),
     });
-    let atomic = AtomicRef::new(data);
-
-    let old = atomic.try_update(|current| {
-        (current.value > 0).then_some(Arc::new(TestData {
-            value: current.value * 2,
-            name: format!("{}_updated", current.name),
-        }))
+    let candidate = Arc::new(TestData {
+        value: 84,
+        name: "test_updated".to_string(),
     });
+    let atomic = AtomicRef::new(Arc::clone(&data));
 
+    let old = atomic.try_update(|_| Some(Arc::clone(&candidate)));
+
+    assert!(Arc::ptr_eq(
+        old.as_ref().expect("positive value should update"),
+        &data
+    ));
     assert_eq!(old.expect("positive value should update").value, 42);
+    assert!(Arc::ptr_eq(&atomic.load(), &candidate));
     assert_eq!(atomic.load().value, 84);
     assert_eq!(atomic.load().name, "test_updated");
 
@@ -411,18 +500,19 @@ fn test_try_update_and_get_success_and_reject() {
         value: 42,
         name: "test".to_string(),
     });
-    let atomic = AtomicRef::new(data);
-
-    let new = atomic.try_update_and_get(|current| {
-        (current.value > 0).then_some(Arc::new(TestData {
-            value: current.value * 2,
-            name: format!("{}_updated", current.name),
-        }))
+    let candidate = Arc::new(TestData {
+        value: 84,
+        name: "test_updated".to_string(),
     });
+    let atomic = AtomicRef::new(Arc::clone(&data));
+
+    let new = atomic.try_update_and_get(|_| Some(Arc::clone(&candidate)));
 
     let new = new.expect("positive value should update");
+    assert!(Arc::ptr_eq(&new, &candidate));
     assert_eq!(new.value, 84);
     assert_eq!(new.name, "test_updated");
+    assert!(Arc::ptr_eq(&atomic.load(), &candidate));
     assert_eq!(atomic.load().value, 84);
     assert_eq!(atomic.load().name, "test_updated");
 
