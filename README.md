@@ -229,7 +229,7 @@ fn increment_even_only(atomic: &Atomic<i32>) -> Result<i32, &'static str> {
             return Err("Value is odd");
         }
 
-        let new = current + 2;
+        let new = current.checked_add(2).ok_or("increment would overflow")?;
         match atomic.compare_set(current, new) {
             Ok(_) => return Ok(new),
             Err(actual) => current = actual, // Retry
@@ -239,11 +239,16 @@ fn increment_even_only(atomic: &Atomic<i32>) -> Result<i32, &'static str> {
 
 fn main() {
     let atomic = Atomic::<i32>::new(10);
-    match increment_even_only(&atomic) {
-        Ok(new_value) => println!("Successfully incremented to: {}", new_value),
-        Err(e) => println!("Failed: {}", e),
-    }
+    assert_eq!(increment_even_only(&atomic), Ok(12));
     assert_eq!(atomic.load(), 12);
+
+    let odd = Atomic::<i32>::new(11);
+    assert_eq!(increment_even_only(&odd), Err("Value is odd"));
+    assert_eq!(odd.load(), 11);
+
+    let near_maximum = Atomic::<i32>::new(i32::MAX - 1);
+    assert_eq!(increment_even_only(&near_maximum), Err("increment would overflow"));
+    assert_eq!(near_maximum.load(), i32::MAX - 1);
 }
 ```
 
@@ -616,6 +621,8 @@ record history and does not compare mutable data inside `T`. Use a fresh
 allocation for each state version, or a separate monotonic version protocol
 when intervening changes must be detected. No downstream misuse is implied by
 this semantic boundary.
+
+For `AtomicRef<T>` functional updates, callback execution and capture destruction happen at distinct times. The callback is held by value, and its captured values are dropped when it exits; a panic from capture destruction after a successful CAS does not roll back the committed update. Rejection skips this iteration's CAS and normally returns `None`; dropping the last rejected snapshot before return may panic, while any earlier published write remains effective.
 
 | Operation Type | Default Ordering | Reason |
 |---------------|------------------|--------|

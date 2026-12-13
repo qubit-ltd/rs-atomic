@@ -224,3 +224,5 @@ design document into another API source of truth.
 and `src/lib.rs` includes that generated content in the root library doctest.
 Fence labels and Rustdoc `ignore` attributes are enabled. Top-level indentation
 and boundary fixtures protect fence recognition behavior.
+
+README Rust blocks with standalone `ignore` or `compile_fail` labels are excluded from generated doctests. Other retained Rustdoc attributes pass through generated fences to Rustdoc. Hand-written source Rustdoc `compile_fail` examples remain validated by Rustdoc.

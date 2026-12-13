@@ -183,3 +183,5 @@ dependency 编译当前 crate。这样可以防止文档漂移，而不把设计
 `build.rs` 使用 Markdown 围栏提取器生成 `OUT_DIR` 中的内容，`src/lib.rs` 将其包含在
 根库 doctest 中。围栏标签和 Rustdoc `ignore` 属性均已启用。顶层缩进及边界夹具用于保护
 围栏识别行为。
+
+README 中独立标记为 `ignore` 或 `compile_fail` 的 Rust 代码块会从生成的 doctest 中排除。其他保留的 Rustdoc 属性会通过生成的围栏传递给 Rustdoc。手写在源码 Rustdoc 中的 `compile_fail` 示例仍由 Rustdoc 验证。
