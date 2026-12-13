@@ -1,6 +1,6 @@
-# Qubit Atomic 0.19 设计提案
+# Qubit Atomic 0.19 设计记录
 
-状态为待评审。适用于 `qubit-atomic 0.19.x`。基线为工作区 0.18.1 和[历史设计](atomic_design.v2.0.zh_CN.md)。本文描述拟议契约，示例使用目标 API，尚未实现。允许破坏性变更。
+本文记录 `qubit-atomic 0.19.x` 的设计背景，属于历史设计材料，不是当前 API 参考。当前签名、行为和迁移方式以[中文使用手册](user_guide.zh_CN.md)及 rustdoc 为准；部分早期提案措辞可能与最终实现不同。本文基于工作区 0.18.1 和[更早的历史设计](atomic_design.v2.0.zh_CN.md)。
 
 ## 1. 评审摘要
 
@@ -131,11 +131,14 @@ fn main() -> Result<(), &'static str> {
 | `swap(value)` | `T` | 无条件交换，返回旧值 |
 | `compare_exchange(expected, new)` | `Result<T, T>` | 强 CAS，成功返回旧值，失败返回观察值 |
 | `compare_exchange_weak(expected, new)` | `Result<T, T>` | 可虚假失败，只适合重试协议 |
+| `compare_and_exchange(current, new)` | `T` | 保留的强 CAS 便捷方法，返回观察值，调用方自行判断是否等于 expected |
+| `compare_and_exchange_weak(current, new)` | `Result<T, T>` | 弱 CAS 便捷方法，显式保留成功/失败形状 |
+| `compare_set*` | `Result<(), T>` | 强/弱版本都以单元值表达成功，失败保留实际值 |
 | `fetch_update(f)` / `update_and_get(f)` | `T` | `FnMut(T) -> T`，返回旧值 / 新值 |
 | `try_fetch_update(f)` / `try_update_and_get(f)` | `Result<T, T>` | `FnMut(T) -> Option<T>`，成功返回旧值 / 新值 |
 | `try_update_with(f)` | `Result<R, E>` | `FnMut(T) -> Result<(T, R), E>`，提交候选并带回自定义结果 |
 
-统一用 `fetch_*` 表达旧值，`*_and_get` 表达新值。`try_` 表示可拒绝，竞争由库内部重试，只有显式 CAS 暴露单次比较失败。保留一种强 CAS 和一种弱 CAS，删除仅更改结果形状的别名。禁止把观察值等于预期值当作 weak CAS 成功的证据。
+统一用 `fetch_*` 表达旧值，`*_and_get` 表达新值。`try_` 更新在拒绝时返回观察值，竞争由库内部重试，显式 CAS 表达单次比较。保留 `compare_set*`、`compare_exchange*` 和兼容的 `compare_and_exchange*` 便捷形状；已移除旧版 `inner()`、`ArcAtomic*`、`fork()`、`fetch_*_with_ordering`、旧 guard Arc 方法和导出的测试辅助入口，替代方式见迁移表。禁止把观察值等于预期值当作 weak CAS 成功的证据。
 
 `try_update_with` 解决“返回本次提交派生的结果”和“携带业务错误”两个问题。例如原子领取半开区间，同步返回整个范围。
 
@@ -197,20 +200,20 @@ fn reserve(next: &Atomic<u64>, n: u64) -> Result<std::ops::Range<u64>, u64> {
 
 ### 5.2 与标准库互操作
 
-删除通用 `inner()`。仅在目标平台上该类型实际采用 std 后端时提供以下固有方法。它们借用同一存储，不分配、不复制值，调用方负责保持与其他访问一致的同步协议。
+当前 API 删除通用 `inner()`。仅在目标平台和类型确实使用兼容 std 存储时提供相应标准访问器。它们借用同一存储，不分配、不复制值，调用方负责保持与其他访问一致的同步协议。
 
 | 类型 | 入口 | 返回类型示例 |
 | --- | --- | --- |
 | 整数和 bool | `as_std_atomic(&self)` | `&std::sync::atomic::AtomicU64`、`&std::sync::atomic::AtomicBool` |
 | f32、f64 | `as_std_bits(&self)` | 分别为 `&std::sync::atomic::AtomicU32`、`&std::sync::atomic::AtomicU64` |
 
-128 位和其他 portable 回退路径不提供对应方法，也不改变同名方法的返回类型。跨平台泛型代码不能假设这些方法存在。计数器和引用不暴露后端。公开签名及公开关联类型均不得泄露第三方存储类型。消耗标量容器取值仍用 `into_inner(self) -> T`。
+std 原子类型仅在对应宽度受目标支持时可用；128 位类型使用 `portable-atomic`，没有匹配的 std 原子访问器。浮点 `as_std_bits()` 返回底层整数位原子，不是 std 浮点原子。portable fallback 可能使用锁。跨平台泛型代码不能假设这些访问器存在。计数器和引用不暴露后端。
 
 ## 6. 标量运算
 
 ### 6.1 整数
 
-表中 `x` 是本次观察值，`delta` 与存储同型。除标明返回新值外，均返回旧值。所有整数类型遵循相同规则，debug 与 release 行为一致。
+表中 `x` 是本次观察值，`delta` 与存储同型。除标明返回新值外，均返回旧值。泛型 `Atomic<T>` 的 `fetch_add/sub` 对整数和浮点数共用，采用默认顺序；表中其余整数专属操作仅在相应具体特化上可用。支持的整数 `Rmw` 视图提供对应有序操作，不扩展为每个方法的 ordering 变体。所有整数类型遵循相同规则，debug 与 release 行为一致。
 
 | 方法族 | 候选或拒绝规则 | 结果 |
 | --- | --- | --- |
@@ -236,7 +239,7 @@ fn reserve(next: &Atomic<u64>, n: u64) -> Result<std::ops::Range<u64>, u64> {
 
 ### 6.2 bool
 
-提供 `fetch_set()`、`fetch_clear()`、`fetch_not()`、`fetch_and/or/xor(bool)`，均返回旧值。无条件置位即使已为 true 也执行 RMW。只允许一方从 false 转到 true 时使用强 CAS。取消标记只记录状态，不唤醒阻塞任务，不保证请求被处理。
+提供 `fetch_set()`、`fetch_clear()`、`fetch_not()`、`fetch_and/or/xor(bool)`，均返回旧值。`set_if_false`、`set_if_true` 仍是便捷入口，返回 `Result<(), actual>`。有序 bool 位运算可用 `flag.rmw(order).fetch_update(|old| old & mask)`；它返回旧值，显式使用所选 RMW 顺序，且竞争可能导致闭包重试。无条件置位即使已为 true 也执行 RMW。只允许一方从 false 转到 true 时使用强 CAS。取消标记只记录状态，不唤醒阻塞任务，不保证请求被处理。
 
 ### 6.3 f32、f64
 
@@ -365,14 +368,14 @@ fn advance(version: &AtomicRef<u64>, next: u64) -> Result<Arc<u64>, Arc<u64>> {
 | 旧接口 | 0.19 处理 |
 | --- | --- |
 | 具体标量类型、静态 `AtomicU64::new(v)` | 具体名称改为别名，静态构造改用 `AtomicU64::const_new(v)`。运行期仍可调用 `new`。移除为别名和对应泛型类型重复编写的 trait 实现 |
-| 标量 `inner()` | 在支持的目标上改用 `as_std_atomic()` 或 `as_std_bits()`，依赖 portable 专有操作时直接持有相应后端 |
+| 标量 `inner()` | 无通用替代；目标支持时整数/bool 用 `as_std_atomic()`，float 用 `as_std_bits()` 访问位存储。128 位无 std 访问器；portable fallback 可能使用锁。确需后端专属 API 时直接持有后端 |
 | `AtomicRef::fork()` | 用 `AtomicRef::new(current.load())` 创建独立容器。需要共享同一容器时使用 `Arc::clone` |
 | 旧 guard 的 Arc 借用和提取 | 使用 `guard.as_arc()`、`guard.into_arc()`，直接解引用现在得到 T |
 | `try_update(f) -> Option<T>` | `try_fetch_update(f)`，确实可丢弃失败值才加 `.ok()` |
 | `try_update_and_get(f) -> Option<T>` | 同名改 Result，拒绝保留输入 |
-| `compare_set`、`compare_set_weak` | `compare_exchange`、`compare_exchange_weak`，只需单元成功值时 `.map(|_| ())` |
-| `compare_and_exchange`、`compare_and_exchange_weak` | 换为标准拼法，强弱均显式匹配 Result |
-| `fetch_*_with_ordering` | 用 `rmw(order).fetch_*`，按第 5 节映射 |
+| `compare_set`、`compare_set_weak` | 当前名称仍保留，返回 `Result<(), actual>`；需要旧值时改用 `compare_exchange*` |
+| `compare_and_exchange`、`compare_and_exchange_weak` | 名称仍保留：强方法返回裸观察值，弱方法返回 `Result<T,T>`；`compare_exchange` 系列均显式返回 `Result<T,T>` |
+| `fetch_*_with_ordering` | 用支持该操作的 `rmw(order).fetch_*`；不是所有方法都有有序变体 |
 | bool 的 `set_if_false` 等 | 强 CAS 显式给出源态和目标态 |
 | 整数 `fetch_mul/div` | `fetch_update(|x| x.wrapping_mul(k))` 等，除零行为单独确认 |
 | 浮点 `fetch_mul/div` | `fetch_update(|x| x * k)` 或对应除法 |
