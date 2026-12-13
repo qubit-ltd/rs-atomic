@@ -81,6 +81,25 @@ fn test_guard_into_arc_preserves_snapshot_identity() {
 }
 
 #[test]
+fn test_guard_debug_formats_retained_snapshot_after_replacement() {
+    let reference = AtomicRef::from_value(TestData {
+        value: 4,
+        name: "version-4".to_string(),
+    });
+    let guard = reference.load_guard();
+    reference.store(Arc::new(TestData {
+        value: 5,
+        name: "version-5".to_string(),
+    }));
+
+    assert_eq!(
+        format!("{guard:?}"),
+        "TestData { value: 4, name: \"version-4\" }"
+    );
+    assert_eq!(reference.load().value, 5);
+}
+
+#[test]
 fn test_compare_exchange_rejects_stale_guard_and_returns_observation() {
     let reference = AtomicRef::from_value(1);
     let guard = reference.load_guard();
