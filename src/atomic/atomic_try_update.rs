@@ -11,8 +11,6 @@
 //! Defines ordered conditional updates for primitive integer backends.
 
 #[cfg(test)]
-use std::cell::Cell;
-#[cfg(test)]
 use std::cell::RefCell;
 use std::sync::atomic::AtomicI8;
 use std::sync::atomic::AtomicI16;
@@ -31,35 +29,41 @@ use portable_atomic::AtomicU128;
 
 #[cfg(test)]
 thread_local! {
-    static OBSERVATION_ENABLED: Cell<bool> = const { Cell::new(false) };
-    static OBSERVATIONS: RefCell<Vec<(Ordering, Ordering, bool)>> = const { RefCell::new(Vec::new()) };
+    static OBSERVATIONS: RefCell<Option<Vec<(Ordering, Ordering, bool)>>> = const { RefCell::new(None) };
 }
 
 #[cfg(test)]
-fn enable_observation() -> bool {
-    OBSERVATIONS.with(|observations| observations.borrow_mut().clear());
-    OBSERVATION_ENABLED.with(|enabled| enabled.replace(true))
-}
-
-#[cfg(test)]
-fn disable_observation(was_enabled: bool) {
-    OBSERVATION_ENABLED.with(|enabled| enabled.set(was_enabled));
+fn enable_observation() {
+    OBSERVATIONS.with(|observations| {
+        let mut observations = observations.borrow_mut();
+        assert!(observations.is_none(), "atomic update observation is already active");
+        *observations = Some(Vec::new());
+    });
 }
 
 #[cfg(test)]
 fn take_observations() -> Vec<(Ordering, Ordering, bool)> {
-    OBSERVATIONS.with(|observations| std::mem::take(&mut *observations.borrow_mut()))
+    OBSERVATIONS.with(|observations| {
+        observations
+            .borrow_mut()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    })
 }
 
 #[cfg(test)]
 fn record_observation(set_order: Ordering, fetch_order: Ordering, committed: bool) {
-    OBSERVATION_ENABLED.with(|enabled| {
-        if enabled.get() {
-            OBSERVATIONS.with(|observations| {
-                observations.borrow_mut().push((set_order, fetch_order, committed));
-            });
+    OBSERVATIONS.with(|observations| {
+        if let Some(observations) = observations.borrow_mut().as_mut() {
+            observations.push((set_order, fetch_order, committed));
         }
     });
+}
+
+#[cfg(test)]
+fn disable_observation() {
+    OBSERVATIONS.with(|observations| *observations.borrow_mut() = None);
 }
 
 /// Runs an ordered conditional update on a primitive integer backend.
@@ -162,92 +166,111 @@ impl_portable_atomic_try_update!(AtomicI128 => i128, AtomicU128 => u128);
 
 #[cfg(test)]
 mod tests {
+    use std::panic::AssertUnwindSafe;
     use std::sync::atomic::Ordering;
 
-    use super::OBSERVATION_ENABLED;
     use super::disable_observation;
     use super::enable_observation;
     use super::take_observations;
     use crate::Atomic;
     use crate::AtomicCount;
 
-    struct ObservationGuard(Option<bool>);
+    struct ObservationGuard;
 
     impl ObservationGuard {
         fn enable() -> Self {
-            Self(Some(enable_observation()))
-        }
-
-        fn disabled() -> Self {
-            Self(Some(OBSERVATION_ENABLED.with(|enabled| enabled.replace(false))))
-        }
-
-        fn disable(&mut self) {
-            if let Some(was_enabled) = self.0.take() {
-                disable_observation(was_enabled);
-            }
+            enable_observation();
+            Self
         }
     }
 
     impl Drop for ObservationGuard {
         fn drop(&mut self) {
-            self.disable();
+            disable_observation();
         }
     }
 
     #[test]
     fn test_count_try_dec_delegates_with_acq_rel_acquire_and_commits() {
-        let mut observation = ObservationGuard::enable();
+        let _observation = ObservationGuard::enable();
         let count = AtomicCount::new(1);
 
         assert_eq!(count.try_dec(), Ok(0));
         assert_eq!(count.load(), 0);
         assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, true)]);
 
-        observation.disable();
     }
 
     #[test]
     fn test_zero_count_try_dec_does_not_successfully_commit() {
-        let mut observation = ObservationGuard::enable();
+        let _observation = ObservationGuard::enable();
         let count = AtomicCount::new(0);
 
         assert_eq!(count.try_dec(), Err(0));
         assert_eq!(count.load(), 0);
         assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, false)]);
 
-        observation.disable();
     }
 
     #[test]
     fn test_update_with_identity_delegates_once_and_commits() {
-        let mut observation = ObservationGuard::enable();
+        let _observation = ObservationGuard::enable();
         let atomic = Atomic::<u64>::new(7);
 
         assert_eq!(atomic.try_update_with(|value| Ok::<_, ()>((value, value))), Ok(7));
         assert_eq!(atomic.load(), 7);
         assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, true)]);
 
-        observation.disable();
     }
 
     #[test]
-    fn test_observation_disabled_call_and_nested_enable_restore_state() {
-        let mut prior_observation = ObservationGuard::disabled();
+    fn test_observation_scope_reentry_and_unwind_cleanup() {
         let atomic = Atomic::<u64>::new(7);
 
         assert!(take_observations().is_empty());
         assert_eq!(atomic.fetch_update(|value| value), 7);
         assert!(take_observations().is_empty());
 
-        let mut observation = ObservationGuard::enable();
-        let mut nested_observation = ObservationGuard::enable();
-        nested_observation.disable();
+        {
+            let _observation = ObservationGuard::enable();
+            assert_eq!(atomic.fetch_update(|value| value), 7);
 
-        assert_eq!(atomic.fetch_update(|value| value), 7);
-        assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, true)]);
+            let reentry = std::panic::catch_unwind(AssertUnwindSafe(ObservationGuard::enable));
+            assert!(reentry.is_err());
+            assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, true)]);
+        }
 
-        observation.disable();
-        prior_observation.disable();
+        {
+            let _observation = ObservationGuard::enable();
+            assert!(take_observations().is_empty());
+        }
+
+        let unwind = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let _observation = ObservationGuard::enable();
+            assert_eq!(atomic.fetch_update(|value| value), 7);
+            panic!("verify observation cleanup during unwinding");
+        }));
+        assert!(unwind.is_err());
+
+        let _observation = ObservationGuard::enable();
+        assert!(take_observations().is_empty());
+    }
+
+    #[test]
+    fn test_release_try_fetch_update_observes_delegate_orderings_and_results() {
+        let _observation = ObservationGuard::enable();
+        let atomic = Atomic::<u64>::new(7);
+        let update = atomic.rmw(crate::RmwOrder::Release);
+
+        assert_eq!(update.try_fetch_update(|value| Some(value + 1)), Ok(7));
+        assert_eq!(update.try_fetch_update(|_| None), Err(8));
+        assert_eq!(atomic.load(), 8);
+        assert_eq!(
+            take_observations(),
+            vec![
+                (Ordering::Release, Ordering::Relaxed, true),
+                (Ordering::Release, Ordering::Relaxed, false),
+            ]
+        );
     }
 }
