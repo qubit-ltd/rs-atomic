@@ -537,13 +537,15 @@ also used as a synchronization signal.
 `AtomicCount` rejects increment at `usize::MAX`, decrement when the current value
 is zero, and subtraction only when the delta exceeds the current value (subtracting
 zero from zero succeeds). `AtomicSignedCount` rejects increment above `isize::MAX` and decrement or
-arithmetic below `isize::MIN` (or above `isize::MAX`). Checked-counter
-rejection occurs before CAS and leaves this call without a write attempt. `try_*`
-returns `None`; the corresponding non-try method panics. By contrast,
-`try_update` and related primitive methods return `None` when the user closure
-rejects its input. Rejection does not reserve the value or prevent another
-thread from writing concurrently; a call that performs no write can overlap
-with other successful writes.
+arithmetic below `isize::MIN` (or above `isize::MAX`). Checked arithmetic rejects the current candidate before that iteration's CAS;
+that iteration skips CAS. For example, `try_sub(2)` observing 1 rejects directly
+without a CAS in that iteration. An earlier iteration of the same call may
+already have made an unsuccessful CAS attempt and refreshed the observed value: it
+may observe 2, lose its CAS after another call changes the count to 1, then reject
+underflow on the next iteration without another CAS. Returning
+`None` or panicking on a bounds violation means this call committed no write;
+other threads may still write concurrently. By contrast, primitive
+`try_update` methods return `None` when the user closure rejects its input.
 
 ### Shared-owner wrapper operations
 
@@ -622,7 +624,7 @@ this semantic boundary.
 | **Ordered integer counter arithmetic** (`fetch_*_with_ordering`) | Caller-provided | State-signal counters that need explicit synchronization |
 | **Integer CAS-based arithmetic and updates** (`fetch_mul()`, `fetch_div()`, update and accumulate methods) | Success `AcqRel` / failure `Acquire` | CAS retry semantics |
 | **Floating-point arithmetic and updates** | Success `AcqRel` / failure `Acquire` | CAS retry semantics |
-| **`AtomicCount` / `AtomicSignedCount`** (`inc()`, `dec()`) | Initial observation and failed CAS `Acquire`; successful CAS `AcqRel` | Values used as concurrent state signals; overflow/underflow is rejected before any write attempt |
+| **`AtomicCount` / `AtomicSignedCount`** (`inc()`, `dec()`) | Initial observation and failed CAS `Acquire`; successful CAS `AcqRel` | Values used as concurrent state signals; a rejected iteration skips CAS (earlier iterations may have failed CAS) |
 | **Bitwise Operations** (`fetch_and()`, `fetch_or()`) | `AcqRel` | Usually used for flag synchronization |
 | **Max/Min Operations** (`fetch_max()`, `fetch_min()`) | `AcqRel` | Often used with threshold checks |
 

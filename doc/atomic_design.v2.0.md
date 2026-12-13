@@ -47,7 +47,7 @@ The method names follow a small set of rules:
 | `fetch_*` | Return the value observed before the successful operation. |
 | `*_and_get` | Return the value committed by the successful operation. |
 | `try_update` / `try_update_and_get` | Return `None` when the user callback rejects the observed value. |
-| Checked counter `try_*` methods | Return `None` when checked arithmetic would overflow or underflow; no write is attempted. |
+| Checked counter `try_*` methods | `None` means the whole call committed no write (bounds panic has the same no-commit result); the rejecting iteration skips CAS, though earlier iterations may have failed CAS. |
 | `compare_set*` | Return `Result<(), actual>` to make success explicit. |
 | `compare_and_exchange` | Return the observed value, matching the convenient JDK-style shape. |
 | `compare_and_exchange_weak` | Return `Result<observed, actual>` so weak CAS success is explicit. |
@@ -79,7 +79,7 @@ The default memory ordering policy is deliberately simple:
 | Integer ordered helpers | caller-provided | Use when the counter value is also a synchronization signal. |
 | CAS-loop arithmetic and updates | success `AcqRel`, failure `Acquire` | Preserve synchronization across retry loops. |
 | Bitwise and max/min operations | `AcqRel` | Often model flags, thresholds, or shared state. |
-| Checked `AtomicCount` / `AtomicSignedCount` updates | initial observation and failed CAS `Acquire`; successful CAS `AcqRel` | Counts are concurrent state signals; overflow/underflow is rejected before any write attempt. |
+| Checked `AtomicCount` / `AtomicSignedCount` updates | initial observation and failed CAS `Acquire`; successful CAS `AcqRel` | Counts are concurrent state signals; the rejecting iteration skips CAS, though an earlier iteration may have failed CAS. |
 
 This table describes primitive atomics and checked counters. `AtomicRef<T>`
 delegates synchronization to the `arc-swap` default strategy, which may use
@@ -115,11 +115,7 @@ observed count is zero, and subtraction only when `delta` exceeds the observed
 count;
 subtracting zero from zero succeeds. `AtomicSignedCount` rejects increment above
 `isize::MAX` and decrement or arithmetic below `isize::MIN` (or above
-`isize::MAX`). Rejection is detected before CAS, so that call performs no
-write attempt; try methods return `None` and non-try methods panic. A user closure
-returning `None` is a separate rejection path. Neither kind of rejection
-reserves the observed value or prevents another write from proceeding
-concurrently.
+`isize::MAX`). Checked arithmetic rejects the current candidate before that iteration's CAS, so that iteration skips CAS. For example, `try_sub(2)` directly observing 1 rejects without a CAS in that iteration. The same call may already have made an unsuccessful CAS and refreshed its observation: it can observe 2, lose its CAS after another call changes the count to 1, then reject underflow on the next iteration. Returning `None` or panicking on a bounds violation means this call committed no write; other threads may still write concurrently. A user closure returning `None` is a separate rejection path and does not imply checked-counter boundary behavior.
 
 ## Floating-Point Semantics
 

@@ -42,7 +42,7 @@ rustdoc 与 `README.zh_CN.md` 为准；本文只保留语义边界和设计理�
 | `fetch_*` | 返回成功操作前观察到的旧值。 |
 | `*_and_get` | 返回成功提交后的新值。 |
 | `try_update` / `try_update_and_get` | 用户回调拒绝当前值时返回 `None`。 |
-| checked counter 的 `try_*` 方法 | 检查式算术会溢出或下溢时返回 `None`，且不尝试写入。 |
+| checked counter 的 `try_*` 方法 | `None` 表示整次调用未提交写入（越界 panic 也同样未提交）；拒绝轮跳过 CAS，但此前的轮次可能已执行失败 CAS。 |
 | `compare_set*` | 返回 `Result<(), actual>`，显式表达成功失败。 |
 | `compare_and_exchange` | 返回观察到的值，保留 JDK 风格的便利形态。 |
 | `compare_and_exchange_weak` | 返回 `Result<observed, actual>`，让 weak CAS 成功显式可见。 |
@@ -68,7 +68,7 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 | 整数有序 helper | 调用方指定 | 计数值同时作为同步信号时使用。 |
 | CAS-loop 算术和更新 | 成功 `AcqRel`，失败 `Acquire` | 在重试循环中保留同步语义。 |
 | 位运算和 max/min | `AcqRel` | 常用于标志、阈值或共享状态。 |
-| `AtomicCount` / `AtomicSignedCount` 检查式更新 | 初始观察和失败 CAS 为 `Acquire`；成功 CAS 为 `AcqRel` | 计数是并发状态信号；溢出或下溢会在尝试写入前拒绝。 |
+| `AtomicCount` / `AtomicSignedCount` 检查式更新 | 初始观察和失败 CAS 为 `Acquire`；成功 CAS 为 `AcqRel` | 计数是并发状态信号；拒绝轮跳过 CAS，此前的轮次可能已执行失败 CAS。 |
 
 本表描述基础值 atomic 与 checked counter。`AtomicRef<T>` 的同步由 `arc-swap`
 默认策略提供，可能使用更强的内存序。编写本文时检查的 `arc-swap 1.9.3` 文档说明，默认策略下
@@ -94,9 +94,7 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 需要拒绝边界越界时使用 `AtomicCount` 或 `AtomicSignedCount`。`AtomicCount` 在
 `usize::MAX` 拒绝递增；观察到的计数为零时拒绝递减，且仅当 `delta` 大于观察到的计数时
 拒绝减法，因此零减零成功。`AtomicSignedCount` 在高于
-`isize::MAX` 或低于 `isize::MIN` 时拒绝更新。拒绝在 CAS 前检测，因此本次调用不写入；
-try 方法返回 `None`，非 try 方法 panic。用户闭包返回 `None` 是另一种拒绝路径。
-两种拒绝都不会保留观察值，也不会阻止其他写入并发进行。
+`isize::MAX` 或低于 `isize::MIN` 时拒绝更新。检查式算术会在当前候选对应的 CAS 前拒绝，因此该轮跳过 CAS。例如，`try_sub(2)` 直接观察到 1 时会拒绝，且该轮不执行 CAS。同一次调用此前也可能已执行失败的 CAS 并刷新观察值：它先观察到 2，另一调用将计数改为 1 后首次 CAS 失败，下一轮再观察到 1 并拒绝下溢。返回 `None` 或因越界 panic 表示本次调用未提交写入；其他线程仍可并发写入。用户闭包返回 `None` 是另一种拒绝路径，不代表 checked counter 的边界检查行为。
 
 ## 浮点语义
 

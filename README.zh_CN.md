@@ -523,10 +523,11 @@ fn main() {
 
 `AtomicCount` 在 `usize::MAX` 拒绝递增，在当前值为零时拒绝减一，且仅在减数大于当前值时
 拒绝减法（零减零成功）；`AtomicSignedCount` 在 `isize::MAX` 以上或 `isize::MIN` 以下拒绝更新。
-checked counter 拒绝发生在 CAS 前，本次调用不写入：`try_*` 返回 `None`，
-对应的非 try 方法 panic。相对地，基础值 `try_update` 等方法因用户闭包拒绝而返回
-`None`。拒绝不会保留该值，也不会阻止其他线程并发写入；本次调用没有写入仍可与
-其他成功写入并发。
+检查式算术会在当前候选对应的 CAS 前拒绝，因此该轮跳过 CAS。例如，`try_sub(2)` 直接观察到
+1 时会拒绝，且该轮不执行 CAS。同一次调用此前也可能已执行失败的 CAS 并刷新观察值：它先
+观察到 2，另一调用将计数改为 1 后首次 CAS 失败；下一轮观察到 1 并拒绝下溢，不再执行 CAS。返回 `None` 或因越界 panic 表示本次调用
+未提交写入；其他线程仍可并发写入。相对地，基础值 `try_update` 等方法可因用户闭包拒绝而返回
+`None`。
 
 ### 共享所有权封装的方法
 
@@ -599,7 +600,7 @@ A → B → A 并重新安装同一个 `Arc` A；此时使用旧 A 快照的 CAS
 | **显式内存序整数计数加减** (`fetch_*_with_ordering`) | 调用方指定 | 计数值作为状态信号时需要显式同步语义 |
 | **整数 CAS 算术和更新** (`fetch_mul()`、`fetch_div()` 及更新、累积方法) | 成功 `AcqRel` / 失败 `Acquire` | CAS 重试语义 |
 | **浮点算术和更新** | 成功 `AcqRel` / 失败 `Acquire` | CAS 重试语义 |
-| **`AtomicCount` / `AtomicSignedCount`** (`inc()`、`dec()`) | 初始观察和失败 CAS 为 `Acquire`；成功 CAS 为 `AcqRel` | 值作为并发状态信号；溢出或下溢会在尝试写入前拒绝 |
+| **`AtomicCount` / `AtomicSignedCount`** (`inc()`、`dec()`) | 初始观察和失败 CAS 为 `Acquire`；成功 CAS 为 `AcqRel` | 值作为并发状态信号；拒绝轮跳过 CAS，此前的轮次可能已执行失败 CAS |
 | **位运算操作** (`fetch_and()`、`fetch_or()`) | `AcqRel` | 通常用于标志位同步 |
 | **最大/最小值操作** (`fetch_max()`、`fetch_min()`) | `AcqRel` | 常与阈值判断配合使用 |
 
