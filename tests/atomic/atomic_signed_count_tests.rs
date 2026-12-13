@@ -6,7 +6,8 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
+use std::panic::catch_unwind;
 use std::sync::Arc;
 use std::thread;
 
@@ -131,8 +132,7 @@ fn test_try_add_underflow_keeps_value() {
 #[test]
 fn test_add_overflow_panics() {
     let counter = AtomicSignedCount::new(isize::MAX);
-    let panic = catch_unwind(AssertUnwindSafe(|| counter.inc()))
-        .expect_err("counter overflow should panic");
+    let panic = catch_unwind(AssertUnwindSafe(|| counter.inc())).expect_err("counter overflow should panic");
     assert_eq!(
         panic.downcast_ref::<String>().map(String::as_str),
         Some("atomic signed counter out of range")
@@ -143,8 +143,7 @@ fn test_add_overflow_panics() {
 #[test]
 fn test_add_underflow_panics() {
     let counter = AtomicSignedCount::new(isize::MIN);
-    let panic = catch_unwind(AssertUnwindSafe(|| counter.add(-1)))
-        .expect_err("counter underflow should panic");
+    let panic = catch_unwind(AssertUnwindSafe(|| counter.add(-1))).expect_err("counter underflow should panic");
     assert_eq!(
         panic.downcast_ref::<String>().map(String::as_str),
         Some("atomic signed counter out of range")
@@ -195,8 +194,7 @@ fn test_try_sub_underflow_keeps_value() {
 #[test]
 fn test_sub_overflow_panics() {
     let counter = AtomicSignedCount::new(isize::MAX);
-    let panic = catch_unwind(AssertUnwindSafe(|| counter.sub(-1)))
-        .expect_err("counter overflow should panic");
+    let panic = catch_unwind(AssertUnwindSafe(|| counter.sub(-1))).expect_err("counter overflow should panic");
     assert_eq!(
         panic.downcast_ref::<String>().map(String::as_str),
         Some("atomic signed counter out of range")
@@ -207,8 +205,7 @@ fn test_sub_overflow_panics() {
 #[test]
 fn test_sub_underflow_panics() {
     let counter = AtomicSignedCount::new(isize::MIN);
-    let panic = catch_unwind(AssertUnwindSafe(|| counter.dec()))
-        .expect_err("counter underflow should panic");
+    let panic = catch_unwind(AssertUnwindSafe(|| counter.dec())).expect_err("counter underflow should panic");
     assert_eq!(
         panic.downcast_ref::<String>().map(String::as_str),
         Some("atomic signed counter out of range")

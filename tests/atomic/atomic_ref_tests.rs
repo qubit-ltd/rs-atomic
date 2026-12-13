@@ -7,14 +7,14 @@
 // =============================================================================
 
 use std::cell::Cell;
+use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::panic::panic_any;
-use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
-use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
@@ -54,11 +54,7 @@ impl Drop for DropPanicOnce {
 }
 
 fn panic_source<T>(result: &Result<T, Box<dyn std::any::Any + Send>>) -> Option<&'static str> {
-    result
-        .as_ref()
-        .err()?
-        .downcast_ref::<&'static str>()
-        .copied()
+    result.as_ref().err()?.downcast_ref::<&'static str>().copied()
 }
 
 #[test]

@@ -11,7 +11,8 @@
 macro_rules! test_atomic_integer {
     ($value_type:ty, $test_mod:ident) => {
         mod $test_mod {
-            use std::panic::{AssertUnwindSafe, catch_unwind};
+            use std::panic::AssertUnwindSafe;
+            use std::panic::catch_unwind;
             use std::sync::Arc;
             use std::sync::atomic::Ordering;
             use std::thread;
@@ -260,8 +261,8 @@ macro_rules! test_atomic_integer {
             #[test]
             fn test_fetch_div_by_zero() {
                 let atomic = Atomic::<$value_type>::new(10);
-                let panic = catch_unwind(AssertUnwindSafe(|| atomic.fetch_div(0)))
-                    .expect_err("division by zero should panic");
+                let panic =
+                    catch_unwind(AssertUnwindSafe(|| atomic.fetch_div(0))).expect_err("division by zero should panic");
                 let panic_message = panic
                     .downcast_ref::<String>()
                     .map(String::as_str)

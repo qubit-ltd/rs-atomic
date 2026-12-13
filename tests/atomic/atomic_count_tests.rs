@@ -6,7 +6,8 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::AssertUnwindSafe;
+use std::panic::catch_unwind;
 use std::sync::Arc;
 use std::thread;
 
@@ -113,8 +114,7 @@ fn test_try_add_overflow_keeps_value() {
 #[test]
 fn test_add_overflow_panics() {
     let counter = AtomicCount::new(usize::MAX);
-    let panic = catch_unwind(AssertUnwindSafe(|| counter.inc()))
-        .expect_err("counter overflow should panic");
+    let panic = catch_unwind(AssertUnwindSafe(|| counter.inc())).expect_err("counter overflow should panic");
     assert_eq!(
         panic.downcast_ref::<String>().map(String::as_str),
         Some("atomic counter overflow")
@@ -134,8 +134,7 @@ fn test_dec_returns_new_value() {
 #[test]
 fn test_dec_underflow_panics() {
     let counter = AtomicCount::zero();
-    let panic = catch_unwind(AssertUnwindSafe(|| counter.dec()))
-        .expect_err("counter underflow should panic");
+    let panic = catch_unwind(AssertUnwindSafe(|| counter.dec())).expect_err("counter underflow should panic");
     assert_eq!(
         panic.downcast_ref::<String>().map(String::as_str),
         Some("atomic counter underflow")
@@ -178,8 +177,7 @@ fn test_sub_zero_returns_current_value() {
 #[test]
 fn test_sub_underflow_panics() {
     let counter = AtomicCount::new(2);
-    let panic = catch_unwind(AssertUnwindSafe(|| counter.sub(3)))
-        .expect_err("counter underflow should panic");
+    let panic = catch_unwind(AssertUnwindSafe(|| counter.sub(3))).expect_err("counter underflow should panic");
     assert_eq!(
         panic.downcast_ref::<String>().map(String::as_str),
         Some("atomic counter underflow")
