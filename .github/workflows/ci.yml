@@ -17,5 +17,37 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  locked-feature-preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      commit_sha: ${{ steps.preflight.outputs.commit_sha }}
+      cargo_lock_sha256: ${{ steps.preflight.outputs.cargo_lock_sha256 }}
+      matrix: ${{ steps.preflight.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - id: preflight
+        run: ./.infra/bin/locked-feature-matrix.sh preflight
+
+  locked-feature-matrix:
+    name: rust-ci / Feature matrix (${{ matrix.row }})
+    needs: locked-feature-preflight
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        row: ${{ fromJSON(needs.locked-feature-preflight.outputs.matrix) }}
+    env:
+      LOCKED_FEATURE_MATRIX_EXPECTED_SHA: ${{ needs.locked-feature-preflight.outputs.commit_sha }}
+      LOCKED_FEATURE_MATRIX_EXPECTED_LOCK_SHA256: ${{ needs.locked-feature-preflight.outputs.cargo_lock_sha256 }}
+      LOCKED_FEATURE_MATRIX_ROW: ${{ matrix.row }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - run: ./.infra/bin/locked-feature-matrix.sh run "$LOCKED_FEATURE_MATRIX_ROW"
+
   rust-ci:
+    needs: locked-feature-matrix
     uses: qubit-ltd/rs-infra-ci/.github/workflows/github-ci.yml@main
+    with:
+      feature-matrix-enabled: false
