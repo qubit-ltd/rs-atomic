@@ -9,13 +9,17 @@ positional format argument.
 ./.infra/bin/coverage.sh
 ```
 
-The script generates these reports (paths are relative to the repository root):
+The script generates these reports and summaries (paths are relative to the
+repository root):
 
-- `coverage.json`
-- `coverage.txt`
-- `lcov.info`
-- `target/llvm-cov/cobertura.xml`
-- `target/llvm-cov/html/index.html`
+- `ci-summary.json` — CI coverage summary.
+- `coverage-badge.json` — Shields coverage badge data.
+- `coverage-summary.md` — human-readable coverage summary.
+- `coverage.json` — machine-readable coverage report.
+- `coverage.txt` — terminal text coverage report.
+- `lcov.info` — LCOV report.
+- `target/llvm-cov/cobertura.xml` — Cobertura XML report.
+- `target/llvm-cov/html/index.html` — HTML report entry point.
 
 The coverage gate requires function coverage ≥95%, line coverage >90%, and
 region coverage >85%; the script exits nonzero when collection or a threshold

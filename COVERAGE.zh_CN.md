@@ -8,13 +8,16 @@
 ./.infra/bin/coverage.sh
 ```
 
-脚本会生成以下报告（路径相对于仓库根目录）：
+脚本会生成以下报告和摘要（路径相对于仓库根目录）：
 
-- `coverage.json`
-- `coverage.txt`
-- `lcov.info`
-- `target/llvm-cov/cobertura.xml`
-- `target/llvm-cov/html/index.html`
+- `ci-summary.json` — CI 覆盖率摘要。
+- `coverage-badge.json` — Shields 覆盖率徽章数据。
+- `coverage-summary.md` — 便于阅读的覆盖率摘要。
+- `coverage.json` — 机器可读的覆盖率报告。
+- `coverage.txt` — 终端文本覆盖率报告。
+- `lcov.info` — LCOV 报告。
+- `target/llvm-cov/cobertura.xml` — Cobertura XML 报告。
+- `target/llvm-cov/html/index.html` — HTML 报告入口。
 
 覆盖率门禁要求函数覆盖率 ≥95%、行覆盖率 >90%、区域覆盖率 >85%；收集失败或未达到
 门槛时脚本返回非零状态。
