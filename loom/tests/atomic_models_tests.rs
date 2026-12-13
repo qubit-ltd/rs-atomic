@@ -48,7 +48,7 @@ fn subtract_bounded(value: &AtomicUsize, delta: usize, floor: usize) -> Result<u
 }
 
 #[test]
-fn test_reference_bounded_add_race_from_six() {
+fn test_loom_reference_bounded_add_race_from_six() {
     model(|| {
         let value = Arc::new(AtomicUsize::new(6));
         let left = Arc::clone(&value);
@@ -63,7 +63,7 @@ fn test_reference_bounded_add_race_from_six() {
 }
 
 #[test]
-fn test_reference_competing_decrement_from_one() {
+fn test_loom_reference_competing_decrement_from_one() {
     model(|| {
         let value = Arc::new(AtomicUsize::new(1));
         let left = Arc::clone(&value);
@@ -78,7 +78,7 @@ fn test_reference_competing_decrement_from_one() {
 }
 
 #[test]
-fn test_reference_zero_publishes_two_completed_writes() {
+fn test_loom_reference_zero_publishes_two_completed_writes() {
     let mut builder = Builder::new();
     builder.preemption_bound = Some(2);
     builder.max_branches = 100;
@@ -112,7 +112,7 @@ fn test_reference_zero_publishes_two_completed_writes() {
 }
 
 #[test]
-fn test_reference_range_allocations_are_disjoint() {
+fn test_loom_reference_range_allocations_are_disjoint() {
     model(|| {
         let next = Arc::new(AtomicUsize::new(0));
         let left = Arc::clone(&next);
@@ -126,7 +126,7 @@ fn test_reference_range_allocations_are_disjoint() {
 }
 
 #[test]
-fn test_reference_weak_cas_retry_preserves_both_increments() {
+fn test_loom_reference_weak_cas_retry_preserves_both_increments() {
     model(|| {
         let value = Arc::new(AtomicUsize::new(0));
         let left = Arc::clone(&value);
@@ -140,7 +140,7 @@ fn test_reference_weak_cas_retry_preserves_both_increments() {
 }
 
 #[test]
-fn test_reference_release_acquire_publishes_payload() {
+fn test_loom_reference_release_acquire_publishes_payload() {
     model(|| {
         let payload = Arc::new(AtomicUsize::new(0));
         let ready = Arc::new(AtomicUsize::new(0));
