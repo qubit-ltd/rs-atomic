@@ -19,6 +19,18 @@ use qubit_atomic::AtomicRef;
 const NUM_THREADS: usize = 10;
 const ITERATIONS_PER_THREAD: usize = 1000;
 
+fn has_complete_swap_history(initial: i32, edges: &[(i32, i32)], final_value: i32) -> bool {
+    let mut remaining = edges.to_vec();
+    let mut current = initial;
+    while !remaining.is_empty() {
+        let Some(index) = remaining.iter().position(|(old, _)| *old == current) else {
+            return false;
+        };
+        current = remaining.remove(index).1;
+    }
+    current == final_value
+}
+
 // Test concurrent increments
 #[test]
 fn test_concurrent_increment() {
@@ -101,24 +113,27 @@ fn test_concurrent_cas() {
 // Test concurrent swap operations
 #[test]
 fn test_concurrent_swap() {
+    assert!(!has_complete_swap_history(0, &[(0, 1), (2, 2)], 1));
     const WRITES: usize = NUM_THREADS;
     let atomic = Arc::new(Atomic::<i32>::new(0));
     let mut handles = vec![];
 
     for i in 1..=WRITES {
         let atomic = atomic.clone();
-        let handle = thread::spawn(move || atomic.swap(i as i32));
+        let handle = thread::spawn(move || {
+            let new = i as i32;
+            let old = atomic.swap(new);
+            (old, new)
+        });
         handles.push(handle);
     }
 
-    let mut history = Vec::with_capacity(WRITES + 1);
+    let mut edges = Vec::with_capacity(WRITES);
     for handle in handles {
-        history.push(handle.join().unwrap());
+        edges.push(handle.join().unwrap());
     }
 
-    history.push(atomic.load());
-    history.sort_unstable();
-    assert_eq!(history, (0..=WRITES as i32).collect::<Vec<_>>());
+    assert!(has_complete_swap_history(0, &edges, atomic.load()));
 }
 
 // Test concurrent boolean flag operations
