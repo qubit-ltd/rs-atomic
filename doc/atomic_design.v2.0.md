@@ -46,7 +46,8 @@ The method names follow a small set of rules:
 | --- | --- |
 | `fetch_*` | Return the value observed before the successful operation. |
 | `*_and_get` | Return the value committed by the successful operation. |
-| `try_*` | Return `None` when the user callback rejects the observed value. |
+| `try_update` / `try_update_and_get` | Return `None` when the user callback rejects the observed value. |
+| Checked counter `try_*` methods | Return `None` when checked arithmetic would overflow or underflow; no write is attempted. |
 | `compare_set*` | Return `Result<(), actual>` to make success explicit. |
 | `compare_and_exchange` | Return the observed value, matching the convenient JDK-style shape. |
 | `compare_and_exchange_weak` | Return `Result<observed, actual>` so weak CAS success is explicit. |
@@ -59,7 +60,11 @@ failure unambiguous.
 
 Functional update closures use `FnMut`. CAS loops may call the closure more
 than once under contention, so callers must not rely on exactly-once callback
-execution.
+execution. Accumulating closures have type `FnMut(T, T) -> T`: they must return
+the candidate value to store. Returning the original value still attempts a
+CAS write of that same value. To reject checked arithmetic overflow and skip
+the write, use `try_update` or `try_update_and_get` and return `None` from the
+closure.
 
 ## Memory Ordering Strategy
 
@@ -74,7 +79,7 @@ The default memory ordering policy is deliberately simple:
 | Integer ordered helpers | caller-provided | Use when the counter value is also a synchronization signal. |
 | CAS-loop arithmetic and updates | success `AcqRel`, failure `Acquire` | Preserve synchronization across retry loops. |
 | Bitwise and max/min operations | `AcqRel` | Often model flags, thresholds, or shared state. |
-| Checked `AtomicCount` / `AtomicSignedCount` updates | success `AcqRel`, failure `Acquire`; rejection before CAS | Counts are concurrent state signals; boundary rejection performs no write. |
+| Checked `AtomicCount` / `AtomicSignedCount` updates | initial observation and failed CAS `Acquire`; successful CAS `AcqRel` | Counts are concurrent state signals; overflow/underflow is rejected before any write attempt. |
 
 This table describes primitive atomics and checked counters. `AtomicRef<T>`
 delegates synchronization to the `arc-swap` default strategy, which may use
@@ -100,13 +105,18 @@ the integer type boundary;
   provided closure's arithmetic choice;
 - an accumulation closure may choose checked, saturating, or wrapping
   arithmetic; the wrapper does not impose checked behavior on user code.
+  Accumulating closures return the candidate to store; returning the old value
+  still writes that same value. For checked arithmetic that returns `None` and
+  skips the write on overflow, use `try_update` or `try_update_and_get`.
 
 Use `AtomicCount` or `AtomicSignedCount` when boundary violations must be
-rejected. `AtomicCount` rejects increment at `usize::MAX` and decrement or
-subtraction below zero. `AtomicSignedCount` rejects increment above
+rejected. `AtomicCount` rejects increment at `usize::MAX`, decrement when the
+observed count is zero, and subtraction only when `delta` exceeds the observed
+count;
+subtracting zero from zero succeeds. `AtomicSignedCount` rejects increment above
 `isize::MAX` and decrement or arithmetic below `isize::MIN` (or above
 `isize::MAX`). Rejection is detected before CAS, so that call performs no
-write; try methods return `None` and infallible methods panic. A user closure
+write attempt; try methods return `None` and non-try methods panic. A user closure
 returning `None` is a separate rejection path. Neither kind of rejection
 reserves the observed value or prevents another write from proceeding
 concurrently.
