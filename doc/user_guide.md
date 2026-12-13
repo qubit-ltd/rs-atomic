@@ -106,7 +106,7 @@ A metric, a rolling sequence number, and a finite ID space need different arithm
 | Wrapping | `fetch_add/sub/inc/dec`, `add/sub/inc/dec_and_get` | Wrap at the type boundary. The `fetch_*` forms return the previous value and the `*_and_get` forms return the committed value |
 | Checked | `try_fetch_add/sub/inc/dec`, `try_add/sub/inc/dec_and_get` | Return `Err(observed)` on overflow or underflow. Success returns `Ok(old)` or `Ok(new)`, respectively |
 | Saturating | `fetch_saturating_add/sub` | Clamp to the type range and return the previous value. Suitable for metrics that can stop increasing at the maximum |
-| Bounded | Unsigned `try_fetch_add_up_to`, `try_fetch_inc_up_to`, `try_fetch_sub_down_to`, and `try_fetch_dec_down_to` | Check the arithmetic and candidate against the supplied boundary. Return the previous value on success or the observation on rejection |
+| Bounded | Signed and unsigned `try_fetch_inc_up_to` and `try_fetch_dec_down_to`; unsigned `try_fetch_add_up_to` and `try_fetch_sub_down_to` | The candidate may equal the bound. Checked arithmetic still rejects overflow or underflow, including at an extreme value. Return the previous value on success or the observation on rejection |
 
 The example uses `u8` to make the boundary visible. Use checked or bounded operations for an allocator that must avoid reusing an ID. For a saturating metric, a reading at the maximum establishes a lower bound on the count.
 
@@ -510,13 +510,13 @@ assert_eq!(f32::from_bits(bits), 1.25);
 
 Distinguish a returned observation, an application error, and a panic. For `Err(observed)` from compare-exchange, recompute from that observation when appropriate. A weak exchange can also fail spuriously. For a checked or bounded update, inspect the observed value, delta, and threshold before retrying. Repeating the same parameters can yield the same rejection. With `try_update_with`, define an application error that carries the reason and any useful observation, such as the allocator's `Unavailable { next }`.
 
-For a panic, check whether it came from a counter arithmetic error, the update closure, or destruction of a reference payload or temporary result. A bounds panic or a panic inside the closure leaves the corresponding attempt uncommitted. Publication may already have happened when dropping the replaced snapshot panics. Use application-level idempotency or recovery rules to decide whether external work is safe to retry. An atomic result covers one container.
+For a panic, check whether it came from a counter arithmetic error, the update closure, or destruction of a reference payload or temporary result. A bounds panic or a panic inside the closure leaves the corresponding attempt uncommitted. After a failed reference CAS, dropping its candidate or previous observation can panic and stop retries. After successful publication, dropping the replaced snapshot can panic before return even though the commit took effect. Use application-level idempotency or recovery rules to decide whether external work is safe to retry. An atomic result covers one container.
 
 ## Limits and performance
 
 Each scalar, counter, or reference container coordinates one storage location. Even with `SeqCst`, consecutive loads from separate atomics can observe different moments. Group fields that must agree into one snapshot or protect them with a lock. The application supplies waiting and notification, resource ownership, and cross-process persistence as needed.
 
-The target must support 8-, 16-, 32-, and 64-bit atomics and pointer-width atomics. The 128-bit types use `portable-atomic`, can fall back to locks, and have no standard-library borrow accessor. Reference updates also involve allocation, reference counting, retries, and reclamation. Measure hot paths on the intended target under representative contention, particularly for floating-point arithmetic, checked updates, and snapshot publication.
+This crate requires target support for 8-, 16-, 32-, and 64-bit atomics and pointer-width atomics. `as_std_atomic()` is available only for types backed by a supported standard scalar atomic. Float `as_std_bits()` borrows the standard integer atomic holding its bits (`AtomicU32` or `AtomicU64`), not a floating-point atomic. The 128-bit types use `portable-atomic`, can fall back to locks, and have no standard-library borrow accessor. Reference updates also involve allocation, reference counting, retries, and reclamation. Measure hot paths on the intended target under representative contention, particularly for floating-point arithmetic, checked updates, and snapshot publication.
 
 ## Troubleshoot by symptom
 

@@ -48,10 +48,12 @@ mod trait_impls;
 /// - `usize`, `isize`
 /// - `f32`, `f64`
 ///
-/// The `i128` and `u128` specializations use `portable-atomic`; they have no
-/// matching standard-library atomic types. Other widths use a standard atomic
-/// backend only when that type is supported for the compilation target. Native
-/// lock-free support is target-dependent, and portable backends may use locks
+/// This crate requires target support for 8-, 16-, 32-, and 64-bit atomics
+/// and pointer-width atomics. The `i128` and `u128` specializations use
+/// `portable-atomic` and have no matching standard-library atomic types. Other
+/// listed types use a standard atomic backend only when the compilation target
+/// supports that type. Native lock-free support is target-dependent, and
+/// portable backends may use locks
 /// when suitable atomic instructions are unavailable. The `as_std_atomic` and
 /// `as_std_bits` accessors are consequently available only for supported
 /// target/type combinations; float accessors expose their integer bit storage.
@@ -65,15 +67,24 @@ mod trait_impls;
 /// | Specialization | Additional methods |
 /// | --- | --- |
 /// | `Atomic<bool>` | `fetch_set`, `fetch_clear`, `fetch_not`, `fetch_and`, `fetch_or`, `fetch_xor`, `set_if_false`, `set_if_true` |
-/// | `Atomic<i8>`, `Atomic<i16>`, `Atomic<i32>`, `Atomic<i64>`, `Atomic<i128>`, `Atomic<isize>` | `fetch_add`, `fetch_sub`, checked/saturating arithmetic, `fetch_inc`, `fetch_dec`, bitwise operations, `fetch_min`, `fetch_max` |
-/// | `Atomic<u8>`, `Atomic<u16>`, `Atomic<u32>`, `Atomic<u64>`, `Atomic<u128>`, `Atomic<usize>` | `fetch_add`, `fetch_sub`, checked/saturating arithmetic, bounded operations, `fetch_inc`, `fetch_dec`, bitwise operations, `fetch_min`, `fetch_max` |
+/// | `Atomic<i8>`, `Atomic<i16>`, `Atomic<i32>`, `Atomic<i64>`, `Atomic<i128>`, `Atomic<isize>` | `fetch_add`, `fetch_sub`, checked/saturating arithmetic, `fetch_inc`, `fetch_dec`, `try_fetch_inc_up_to`, `try_fetch_dec_down_to`, bitwise operations, `fetch_min`, `fetch_max` |
+/// | `Atomic<u8>`, `Atomic<u16>`, `Atomic<u32>`, `Atomic<u64>`, `Atomic<u128>`, `Atomic<usize>` | `fetch_add`, `fetch_sub`, checked/saturating arithmetic, `try_fetch_inc_up_to`, `try_fetch_dec_down_to`, `try_fetch_add_up_to`, `try_fetch_sub_down_to`, `fetch_inc`, `fetch_dec`, bitwise operations, `fetch_min`, `fetch_max` |
 /// | `Atomic<f32>`, `Atomic<f64>` | `fetch_add`, `fetch_sub`, conditional updates |
 ///
-/// Generic `fetch_add` and `fetch_sub` are shared by numeric values. Integer-
-/// only checked, saturating, bounded, bitwise, min/max and increment/decrement
-/// operations are implemented for concrete integer specializations. Ordered
-/// integer arithmetic is available on [`Rmw`] views where that operation is
-/// supported; this does not create an ordered variant for every method.
+/// Generic `fetch_add` and `fetch_sub` are shared by numeric values when `T`
+/// implements [`AtomicNumber`] and its primitive backend implements
+/// `AtomicNumberOps<Value = T>`. These methods use the default read-modify-write
+/// ordering; ordered add/sub operations apply to concrete integer and float
+/// implementations on [`Rmw`] views, subject to each operation's backend
+/// support. Integer-only checked, saturating, bounded, bitwise, min/max and
+/// increment/decrement operations are implemented for concrete integer
+/// specializations; ordered integer arithmetic is available where supported.
+/// This does not create an ordered variant for every method.
+///
+/// The bounded increment/decrement methods are available for signed and
+/// unsigned integers. Their candidate may equal the bound, but checked
+/// overflow or underflow still rejects the update. Delta-taking bounded
+/// add/sub methods are available only for unsigned integers.
 ///
 /// All supported specializations also provide [`new`](Self::new),
 /// [`load`](Self::load), [`store`](Self::store), [`swap`](Self::swap),
