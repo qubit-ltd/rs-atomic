@@ -9,10 +9,17 @@ positional format argument.
 ./.infra/bin/coverage.sh
 ```
 
-The generated reports are the HTML report and the machine-readable
-`coverage.json` at the project root. The coverage gate requires function
-coverage ≥95%, line coverage >90%, and region coverage >85%; the script exits
-nonzero when collection or a threshold check fails.
+The script generates these reports (paths are relative to the repository root):
+
+- `coverage.json`
+- `coverage.txt`
+- `lcov.info`
+- `target/llvm-cov/cobertura.xml`
+- `target/llvm-cov/html/index.html`
+
+The coverage gate requires function coverage ≥95%, line coverage >90%, and
+region coverage >85%; the script exits nonzero when collection or a threshold
+check fails.
 
 ## Focus a test
 
