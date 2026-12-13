@@ -505,12 +505,15 @@ not available on `AtomicRef<T>`, which exposes strong pointer CAS only.
 | `fetch_accumulate(x, f)` | Accumulate, return old | AcqRel/Acquire |
 | `accumulate_and_get(x, f)` | Accumulate, return new | AcqRel/Acquire |
 
-Primitive integer operations intentionally use wrapping arithmetic on overflow
-and underflow, matching Rust atomic integer semantics. Use `AtomicCount` or
-`AtomicSignedCount` when overflow or underflow should be rejected.
-The `_with_ordering` variants are available only for integer read-modify-write
-counter arithmetic, for cases where the counter value is also used as a
-synchronization signal.
+Primitive integer `fetch_add`, `fetch_sub`, `fetch_inc`, `fetch_dec`, and
+`fetch_mul` wrap at the type boundary. `fetch_div` uses wrapping division, so signed
+`MIN / -1` wraps to `MIN`; integer division by zero still panics. Integer accumulation methods use the
+arithmetic chosen by their caller closure. A user accumulation closure may choose
+checked, saturating, or wrapping arithmetic, so its behavior is not imposed by
+the atomic wrapper. Use checked arithmetic in the closure when rejection is
+required. The `_with_ordering` variants are available only for integer
+read-modify-write counter arithmetic, for cases where the counter value is
+also used as a synchronization signal.
 
 ### `AtomicCount` / `AtomicSignedCount` operations
 
@@ -522,13 +525,23 @@ synchronization signal.
 | `is_zero()` | Yes | Yes | Acquire | Check whether the value is zero |
 | `is_positive()` | Yes | Yes | Acquire | Check whether the value is positive |
 | `is_negative()` | No | Yes | Acquire | Check whether the value is negative |
-| `inc()` | Yes | Yes | AcqRel/Acquire | Increment by one, return new value |
-| `dec()` | Panic on underflow | Allows negative values | AcqRel/Acquire | Decrement by one, return new value |
+| `inc()` | Panic at `usize::MAX` | Panic at `isize::MAX` | AcqRel/Acquire | Increment by one, return new value |
+| `dec()` | Panic at zero | Panic at `isize::MIN` | AcqRel/Acquire | Decrement by one, return new value |
 | `add(delta)` | Panic on overflow | Panic on overflow/underflow | AcqRel/Acquire | Add delta, return new value |
 | `sub(delta)` | Panic on underflow | Panic on overflow/underflow | AcqRel/Acquire | Subtract delta, return new value |
 | `try_add(delta)` | `None` on overflow | `None` on overflow/underflow | AcqRel/Acquire | Checked add |
 | `try_dec()` | `None` at zero | No | AcqRel/Acquire (`AtomicCount` only) | Checked decrement |
 | `try_sub(delta)` | `None` on underflow | `None` on overflow/underflow | AcqRel/Acquire | Checked subtract |
+
+`AtomicCount` rejects increment at `usize::MAX` and decrement/subtraction below
+zero; `AtomicSignedCount` rejects increment above `isize::MAX` and decrement or
+arithmetic below `isize::MIN` (or above `isize::MAX`). A checked-counter
+rejection happens before CAS and leaves this call without a write. `try_*`
+returns `None`; the corresponding infallible method panics. By contrast,
+`try_update` and related primitive methods return `None` when the user closure
+rejects its input. Rejection does not reserve the value or prevent another
+thread from writing concurrently; a call that performs no write can overlap
+with other successful writes.
 
 ### Shared-owner wrapper operations
 
@@ -586,7 +599,9 @@ ordering from these tables. Its exact ordering and instructions are delegated to
 part of this crate API. Reference loads provide a coherent snapshot, not a
 guarantee of the globally newest value.
 
-`AtomicRef<T>` compares `Arc` pointer identity, not the value inside `T`. A failed `compare_set` consumes the candidate `Arc`; if it is the last owner, its destructor runs before `Err(actual)` can be returned, and a destructor panic means this attempt did not commit and no failure result is returned. `compare_and_exchange` returns the observation: on success that is the old stored `Arc`, and on failure it is the observed current `Arc`. The candidate is consumed either way; on a mismatch it is dropped before the observation returns, so its last-owner destructor can panic first and the attempt remains uncommitted. `store` may destroy the displaced value after publishing the replacement, so a destructor panic can unwind after commit. `swap` returns the displaced `Arc` to the caller, which owns it and controls when it is dropped; `swap` itself does not destroy that returned reference. Updates that return a new reference may destroy displaced values after commit, while methods returning the old reference hand that observation to the caller. Update callbacks compute candidates before CAS; a callback panic leaves that attempt uncommitted, and contention may invoke the callback again. Other writes and callback side effects are not rolled back. Returned `Arc`s and guards keep snapshots alive for their respective ownership/guard lifetimes. For example, a caller can keep
+`AtomicRef<T>` compares `Arc` pointer identity, not the value inside `T`. A failed `compare_set` consumes the candidate `Arc`; if it is the last owner, its destructor runs before `Err(actual)` can be returned, and a destructor panic means this attempt did not commit and no failure result is returned. `compare_and_exchange` returns the observation: on success that is the old stored `Arc`, and on failure it is the observed current `Arc`. The candidate is consumed either way; on a mismatch it is dropped before the observation returns, so its last-owner destructor can panic first and the attempt remains uncommitted. `store` may destroy the displaced value after publishing the replacement, so a destructor panic can unwind after commit. `swap` returns the displaced `Arc` to the caller, which owns it and controls when it is dropped; `swap` itself does not destroy that returned reference.
+
+For functional updates, `fetch_update` returns the old observed `Arc`, so it does not drop that returned snapshot; `update_and_get` clones and returns the new `Arc`, while the replaced old snapshot may be dropped after commit. `try_update` returns `Some(old)` on success and therefore hands the old snapshot to the caller; `try_update_and_get` returns a clone of the new snapshot, while the replaced old snapshot may be dropped after commit. Thus, a last-owner destructor of an unreturned old snapshot can panic after a successful commit for the two new-value-returning methods. On a failed CAS, the old snapshot or candidate may be released before the next closure invocation, so its destructor can panic and stop the retry. Update callbacks compute candidates before CAS; a callback panic leaves that attempt uncommitted, and contention may invoke the callback again. Other writes and callback side effects are not rolled back. Returned `Arc`s and guards keep snapshots alive for their respective ownership/guard lifetimes. For example, a caller can keep
 an `Arc` A snapshot while the stored reference changes A → B → A by
 reinstalling that same `Arc`. A CAS using the old A snapshot can then succeed:
 the pointer matches, even though an intervening update occurred. The retained

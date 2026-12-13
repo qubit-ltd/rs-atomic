@@ -501,8 +501,7 @@ fn main() {
 | `fetch_accumulate(x, f)` | 累积，返回旧值 | AcqRel/Acquire |
 | `accumulate_and_get(x, f)` | 累积，返回新值 | AcqRel/Acquire |
 
-基础整数原子操作会在溢出和下溢时按 Rust 原子整数语义环绕。若业务语义要求拒绝溢出或下溢，请使用 `AtomicCount` 或 `AtomicSignedCount`。
-`_with_ordering` 变体仅用于整数读-改-写计数加减操作，适合计数值同时作为同步信号的场景。
+基础整数 `fetch_add`、`fetch_sub`、`fetch_inc`、`fetch_dec` 和 `fetch_mul` 会在类型边界环绕。`fetch_div` 使用 wrapping division，因此有符号 `MIN / -1` 会环绕为 `MIN`；整数除以零仍会 panic。整数累积方法采用调用方闭包选择的算术。用户累积闭包可以自行选择 checked、saturating 或 wrapping 算术，原子封装不会替它决定。需要拒绝时，应在闭包中使用 checked 算术。`_with_ordering` 变体仅用于整数读-改-写计数加减操作，适合计数值同时作为同步信号的场景。
 
 ### `AtomicCount` / `AtomicSignedCount` 的方法
 
@@ -514,13 +513,20 @@ fn main() {
 | `is_zero()` | 支持 | 支持 | Acquire | 判断值是否为零 |
 | `is_positive()` | 支持 | 支持 | Acquire | 判断值是否为正 |
 | `is_negative()` | 不支持 | 支持 | Acquire | 判断值是否为负 |
-| `inc()` | 支持 | 支持 | AcqRel/Acquire | 加一，返回新值 |
-| `dec()` | 下溢 panic | 允许负数 | AcqRel/Acquire | 减一，返回新值 |
+| `inc()` | `usize::MAX` 时 panic | `isize::MAX` 时 panic | AcqRel/Acquire | 加一，返回新值 |
+| `dec()` | 零值时下溢 panic | `isize::MIN` 时 panic | AcqRel/Acquire | 减一，返回新值 |
 | `add(delta)` | 溢出 panic | 溢出/下溢 panic | AcqRel/Acquire | 加 delta，返回新值 |
 | `sub(delta)` | 下溢 panic | 溢出/下溢 panic | AcqRel/Acquire | 减 delta，返回新值 |
 | `try_add(delta)` | 溢出返回 `None` | 溢出/下溢返回 `None` | AcqRel/Acquire | 检查式加法 |
 | `try_dec()` | 零值返回 `None` | 不支持 | AcqRel/Acquire（仅 `AtomicCount`） | 检查式减一 |
 | `try_sub(delta)` | 下溢返回 `None` | 溢出/下溢返回 `None` | AcqRel/Acquire | 检查式减法 |
+
+`AtomicCount` 在 `usize::MAX` 拒绝递增，在零处拒绝递减或减法；
+`AtomicSignedCount` 在 `isize::MAX` 以上或 `isize::MIN` 以下拒绝更新。
+checked counter 拒绝发生在 CAS 前，本次调用不写入：`try_*` 返回 `None`，
+对应的非 try 方法 panic。相对地，基础值 `try_update` 等方法因用户闭包拒绝而返回
+`None`。拒绝不会保留该值，也不会阻止其他线程并发写入；本次调用没有写入仍可与
+其他成功写入并发。
 
 ### 共享所有权封装的方法
 
@@ -574,7 +580,9 @@ fn main() {
 `AtomicRef<T>` 的同步由 `arc-swap` 默认策略提供，不能从这些表格推断它的精确内存序。具体内存序和指令委托给后端，不属于本 crate API 保证。引用读取返回一致的快照，
 但不保证是全局最新值。
 
-`AtomicRef<T>` 按 `Arc` 指针身份比较，而不是比较 `T` 内的值。`compare_set` 失败会消耗候选 `Arc`；如果它是最后一个引用，析构会在返回 `Err(actual)` 前运行，析构 panic 会使本次尝试未提交且无法返回失败结果。`compare_and_exchange` 返回观察值：成功时是旧存储 `Arc`，失败时是观察到的当前 `Arc`。无论结果如何都会消耗候选；CAS 不匹配时会先释放候选再返回观察值，因此若候选是最后一个引用，其析构可能先 panic，本次尝试仍未提交。`store` 可能在发布新值后析构被替换的值，因此析构 panic 可能发生在提交之后。`swap` 将被替换的 `Arc` 返回给调用方，由调用方持有并决定何时析构；`swap` 本身不会析构这个返回引用。返回新引用的更新方法可能在提交后析构旧值；返回旧引用的方法则把观察值交给调用方。更新回调先计算候选再尝试 CAS；回调 panic 表示本次尝试尚未提交，竞争可能导致回调重试。其他写入和回调副作用不会回滚。返回的 `Arc` 和 guard 会在各自所有权或 guard 生命周期内保持快照有效。
+`AtomicRef<T>` 按 `Arc` 指针身份比较，而不是比较 `T` 内的值。`compare_set` 失败会消耗候选 `Arc`；如果它是最后一个引用，析构会在返回 `Err(actual)` 前运行，析构 panic 会使本次尝试未提交且无法返回失败结果。`compare_and_exchange` 返回观察值：成功时是旧存储 `Arc`，失败时是观察到的当前 `Arc`。无论结果如何都会消耗候选；CAS 不匹配时会先释放候选再返回观察值，因此若候选是最后一个引用，其析构可能先 panic，本次尝试仍未提交。`store` 可能在发布新值后析构被替换的值，因此析构 panic 可能发生在提交之后。`swap` 将被替换的 `Arc` 返回给调用方，由调用方持有并决定何时析构；`swap` 本身不会析构这个返回引用。
+
+对于函数式更新，`fetch_update` 返回旧观察 `Arc`，因此不会析构它；`update_and_get` 克隆并返回新 `Arc`，提交后可能析构被替换的旧快照。`try_update` 成功时返回 `Some(old)`，把旧快照交给调用方；`try_update_and_get` 返回新快照的克隆，提交后可能析构旧快照。因此，两个返回新值的方法可能在成功提交后因未返回的旧快照析构而 panic。CAS 失败时，旧快照或候选可能在再次调用闭包前释放；其析构 panic 会中断重试。更新回调先计算候选再尝试 CAS；回调 panic 表示本次尝试尚未提交，竞争可能导致回调重试。其他写入和回调副作用不会回滚。返回的 `Arc` 和 guard 会在各自所有权或 guard 生命周期内保持快照有效。
 
 `AtomicRef<T>` 按 `Arc` 指针身份比较。例如，调用方保留对 A 的快照，而存储引用经历
 A → B → A 并重新安装同一个 `Arc` A；此时使用旧 A 快照的 CAS 仍可能成功，因为指针匹配，

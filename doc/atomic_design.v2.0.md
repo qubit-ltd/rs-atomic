@@ -74,7 +74,7 @@ The default memory ordering policy is deliberately simple:
 | Integer ordered helpers | caller-provided | Use when the counter value is also a synchronization signal. |
 | CAS-loop arithmetic and updates | success `AcqRel`, failure `Acquire` | Preserve synchronization across retry loops. |
 | Bitwise and max/min operations | `AcqRel` | Often model flags, thresholds, or shared state. |
-| `AtomicCount` operations | success `AcqRel`, failure `Acquire` | Counts are treated as concurrent state signals. |
+| Checked `AtomicCount` / `AtomicSignedCount` updates | success `AcqRel`, failure `Acquire`; rejection before CAS | Counts are concurrent state signals; boundary rejection performs no write. |
 
 This table describes primitive atomics and checked counters. `AtomicRef<T>`
 delegates synchronization to the `arc-swap` default strategy, which may use
@@ -93,14 +93,23 @@ orderings. Performance-sensitive users can use ordered integer helpers or
 
 Primitive integer operations intentionally follow Rust atomic integer behavior:
 
-- `fetch_add`, `fetch_sub`, `fetch_inc`, and `fetch_dec` wrap on overflow or
-  underflow;
-- `fetch_mul`, `fetch_div`, `fetch_accumulate`, and `accumulate_and_get` use
-  wrapping arithmetic when the provided operation wraps;
-- division by zero panics, matching Rust integer division behavior.
+- `fetch_add`, `fetch_sub`, `fetch_inc`, `fetch_dec`, and `fetch_mul` wrap at
+the integer type boundary;
+- `fetch_div` uses wrapping division, so signed `MIN / -1` wraps to `MIN`;
+  integer division by zero still panics. Integer accumulation follows the
+  provided closure's arithmetic choice;
+- an accumulation closure may choose checked, saturating, or wrapping
+  arithmetic; the wrapper does not impose checked behavior on user code.
 
-Use `AtomicCount` or `AtomicSignedCount` when wrapping would be a bug. Those
-types model state-oriented counts and return new values for transition logic.
+Use `AtomicCount` or `AtomicSignedCount` when boundary violations must be
+rejected. `AtomicCount` rejects increment at `usize::MAX` and decrement or
+subtraction below zero. `AtomicSignedCount` rejects increment above
+`isize::MAX` and decrement or arithmetic below `isize::MIN` (or above
+`isize::MAX`). Rejection is detected before CAS, so that call performs no
+write; try methods return `None` and infallible methods panic. A user closure
+returning `None` is a separate rejection path. Neither kind of rejection
+reserves the observed value or prevents another write from proceeding
+concurrently.
 
 ## Floating-Point Semantics
 
