@@ -23,24 +23,33 @@ use qubit_atomic::AtomicRef;
 
 use super::support::DropTracked;
 use super::support::TestData;
+use super::support::has_complete_swap_history;
 
 struct DropPanicOnce {
     source: &'static str,
-    armed: AtomicBool,
+    armed: Arc<AtomicBool>,
 }
 
 impl DropPanicOnce {
-    fn armed(source: &'static str) -> Self {
-        Self {
-            source,
-            armed: AtomicBool::new(true),
-        }
+    fn armed(source: &'static str) -> (Self, Arc<AtomicBool>) {
+        let armed = Arc::new(AtomicBool::new(true));
+        (
+            Self {
+                source,
+                armed: Arc::clone(&armed),
+            },
+            armed,
+        )
+    }
+
+    fn with_arm(source: &'static str, armed: Arc<AtomicBool>) -> Self {
+        Self { source, armed }
     }
 
     fn inert(source: &'static str) -> Self {
         Self {
             source,
-            armed: AtomicBool::new(false),
+            armed: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -62,24 +71,28 @@ fn test_compare_set_candidate_drop_panic_keeps_original_reference() {
     let current = Arc::new(DropPanicOnce::inert("current"));
     let wrong = Arc::new(DropPanicOnce::inert("wrong"));
     let atomic = AtomicRef::new(Arc::clone(&current));
-    let candidate = Arc::new(DropPanicOnce::armed("failed candidate"));
+    let (candidate, disarm) = DropPanicOnce::armed("failed candidate");
+    let candidate = Arc::new(candidate);
 
     let result = catch_unwind(AssertUnwindSafe(|| {
         let _ = atomic.compare_set(&wrong, candidate);
     }));
 
+    disarm.store(false, Ordering::SeqCst);
     assert_eq!(panic_source(&result), Some("failed candidate"));
     assert!(Arc::ptr_eq(&atomic.load(), &current));
 }
 
 #[test]
 fn test_store_old_value_drop_panic_occurs_after_publication() {
-    let old = Arc::new(DropPanicOnce::armed("stored old value"));
+    let (old, disarm) = DropPanicOnce::armed("stored old value");
+    let old = Arc::new(old);
     let new = Arc::new(DropPanicOnce::inert("stored new value"));
     let atomic = AtomicRef::new(old);
 
     let result = catch_unwind(AssertUnwindSafe(|| atomic.store(Arc::clone(&new))));
 
+    disarm.store(false, Ordering::SeqCst);
     assert_eq!(panic_source(&result), Some("stored old value"));
     assert!(Arc::ptr_eq(&atomic.load(), &new));
 }
@@ -109,19 +122,26 @@ fn test_retry_drop_panics_stop_before_callback_reinvocation() {
     let candidate_atomic = AtomicRef::new(Arc::new(DropPanicOnce::inert("initial")));
     let candidate_calls = Cell::new(0);
     let candidate_competing = Arc::clone(&competing);
+    let candidate_disarm = Arc::new(AtomicBool::new(true));
+    let candidate_arm = Arc::clone(&candidate_disarm);
     let candidate_result = catch_unwind(AssertUnwindSafe(|| {
         let _ = candidate_atomic.fetch_update(|_| {
             candidate_calls.set(candidate_calls.get() + 1);
             candidate_atomic.store(Arc::clone(&candidate_competing));
-            Arc::new(DropPanicOnce::armed("retry candidate"))
+            Arc::new(DropPanicOnce::with_arm(
+                "retry candidate",
+                Arc::clone(&candidate_arm),
+            ))
         });
     }));
 
+    candidate_disarm.store(false, Ordering::SeqCst);
     assert_eq!(panic_source(&candidate_result), Some("retry candidate"));
     assert_eq!(candidate_calls.get(), 1);
     assert!(Arc::ptr_eq(&candidate_atomic.load(), &competing));
 
-    let snapshot_initial = Arc::new(DropPanicOnce::armed("retry snapshot"));
+    let (snapshot_initial, snapshot_disarm) = DropPanicOnce::armed("retry snapshot");
+    let snapshot_initial = Arc::new(snapshot_initial);
     let snapshot_atomic = AtomicRef::new(snapshot_initial);
     let snapshot_calls = Cell::new(0);
     let snapshot_competing = Arc::clone(&competing);
@@ -133,21 +153,30 @@ fn test_retry_drop_panics_stop_before_callback_reinvocation() {
         });
     }));
 
+    snapshot_disarm.store(false, Ordering::SeqCst);
     assert_eq!(panic_source(&snapshot_result), Some("retry snapshot"));
     assert_eq!(snapshot_calls.get(), 1);
     assert!(Arc::ptr_eq(&snapshot_atomic.load(), &competing));
 }
 
-fn has_complete_swap_history(initial: i32, edges: &[(i32, i32)], final_value: i32) -> bool {
-    let mut remaining = edges.to_vec();
-    let mut current = initial;
-    while !remaining.is_empty() {
-        let Some(index) = remaining.iter().position(|(old, _)| *old == current) else {
-            return false;
-        };
-        current = remaining.remove(index).1;
-    }
-    current == final_value
+#[test]
+fn test_retained_payload_cleanup_preserves_assertion_panic() {
+    let (payload, disarm) = DropPanicOnce::armed("retained payload drop");
+    let atomic = AtomicRef::new(Arc::new(payload));
+    let snapshot = atomic.load();
+
+    disarm.store(false, Ordering::SeqCst);
+    assert!(Arc::ptr_eq(&snapshot, &atomic.load()));
+    let result = catch_unwind(AssertUnwindSafe(move || {
+        assert_eq!(1, 2, "retained payload cleanup assertion");
+        drop((atomic, snapshot));
+    }));
+
+    let message = result
+        .as_ref()
+        .err()
+        .and_then(|payload| payload.downcast_ref::<String>());
+    assert!(message.is_some_and(|message| message.contains("retained payload cleanup assertion")));
 }
 
 #[test]
