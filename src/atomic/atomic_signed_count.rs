@@ -15,6 +15,8 @@ use std::fmt;
 use std::sync::atomic::AtomicIsize as StdAtomicIsize;
 use std::sync::atomic::Ordering;
 
+use super::atomic_count::try_update_atomic_count_with_ordering;
+
 /// A signed atomic counter with synchronization-oriented operations.
 ///
 /// Use this type when the counter models a delta, balance, backlog, offset, or
@@ -345,21 +347,18 @@ impl AtomicSignedCount {
     /// `Some(new_value)` if the update succeeds, or `None` if `update`
     /// rejects the current value. A rejected update leaves the counter
     /// unchanged.
-    fn try_update<F>(&self, mut update: F) -> Option<isize>
+    fn try_update<F>(&self, update: F) -> Option<isize>
     where
         F: FnMut(isize) -> Option<isize>,
     {
-        let mut current = self.get();
-        loop {
-            let next = update(current)?;
-            match self
-                .inner
-                .compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire)
-            {
-                Ok(_) => return Some(next),
-                Err(actual) => current = actual,
-            }
-        }
+        try_update_atomic_count_with_ordering(
+            |ordering| self.inner.load(ordering),
+            |current, next, success, failure| {
+                self.inner
+                    .compare_exchange_weak(current, next, success, failure)
+            },
+            update,
+        )
     }
 }
 

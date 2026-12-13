@@ -22,6 +22,7 @@ use std::sync::atomic::Ordering;
 ///
 /// # Type Parameters
 ///
+/// * `T` - The counter value type.
 /// * `L` - Callback that loads the current counter value using the supplied
 ///   ordering.
 /// * `C` - Callback that attempts weak compare-exchange with supplied success
@@ -43,15 +44,16 @@ use std::sync::atomic::Ordering;
 /// used for the next update attempt. The load callback runs once; the update
 /// callback and compare-exchange callback may run repeatedly after CAS
 /// failures, so they should not rely on being called exactly once.
-pub(crate) fn try_update_atomic_count_with_ordering<L, C, F>(
+pub(crate) fn try_update_atomic_count_with_ordering<T, L, C, F>(
     mut load: L,
     mut compare_exchange_weak: C,
     mut update: F,
-) -> Option<usize>
+) -> Option<T>
 where
-    L: FnMut(Ordering) -> usize,
-    C: FnMut(usize, usize, Ordering, Ordering) -> Result<usize, usize>,
-    F: FnMut(usize) -> Option<usize>,
+    T: Copy,
+    L: FnMut(Ordering) -> T,
+    C: FnMut(T, T, Ordering, Ordering) -> Result<T, T>,
+    F: FnMut(T) -> Option<T>,
 {
     let mut current = load(Ordering::Acquire);
     loop {
