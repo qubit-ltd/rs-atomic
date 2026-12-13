@@ -169,6 +169,7 @@ mod tests {
 
     use super::disable_observation;
     use super::enable_observation;
+    use super::OBSERVATION_ENABLED;
     use super::take_observations;
     use crate::Atomic;
     use crate::AtomicCount;
@@ -178,6 +179,10 @@ mod tests {
     impl ObservationGuard {
         fn enable() -> Self {
             Self(Some(enable_observation()))
+        }
+
+        fn disabled() -> Self {
+            Self(Some(OBSERVATION_ENABLED.with(|enabled| enabled.replace(false))))
         }
 
         fn disable(&mut self) {
@@ -239,5 +244,28 @@ mod tests {
         );
 
         observation.disable();
+    }
+
+    #[test]
+    fn test_observation_disabled_call_and_nested_enable_restore_state() {
+        let mut prior_observation = ObservationGuard::disabled();
+        let atomic = Atomic::<u64>::new(7);
+
+        assert!(take_observations().is_empty());
+        assert_eq!(atomic.fetch_update(|value| value), 7);
+        assert!(take_observations().is_empty());
+
+        let mut observation = ObservationGuard::enable();
+        let mut nested_observation = ObservationGuard::enable();
+        nested_observation.disable();
+
+        assert_eq!(atomic.fetch_update(|value| value), 7);
+        assert_eq!(
+            take_observations(),
+            vec![(Ordering::AcqRel, Ordering::Acquire, true)]
+        );
+
+        observation.disable();
+        prior_observation.disable();
     }
 }
