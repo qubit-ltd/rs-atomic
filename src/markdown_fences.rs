@@ -30,7 +30,7 @@ fn extract_rust_snippets(markdown: &str) -> Vec<RustSnippet> {
                 current.clear();
                 fence = None;
             } else if open.accepted {
-                current.push_str(line);
+                current.push_str(strip_indentation(line, open.indentation));
                 current.push('\n');
             }
         } else if let Some(open) = parse_opening_fence(line) {
@@ -80,12 +80,15 @@ fn longest_backtick_run(source: &str) -> usize {
 struct Fence {
     symbol: char,
     length: usize,
+    indentation: usize,
     accepted: bool,
     attributes: Vec<String>,
 }
 
 fn parse_opening_fence(line: &str) -> Option<Fence> {
-    let line = &line[fence_line_start(line)?..];
+    let start = fence_line_start(line)?;
+    let indentation = start;
+    let line = &line[start..];
     let symbol = line.chars().next()?;
     if !matches!(symbol, '`' | '~') {
         return None;
@@ -116,9 +119,15 @@ fn parse_opening_fence(line: &str) -> Option<Fence> {
     Some(Fence {
         symbol,
         length,
+        indentation,
         accepted: is_rust && !is_skipped,
         attributes,
     })
+}
+
+fn strip_indentation(line: &str, indentation: usize) -> &str {
+    let stripped = line.bytes().take_while(|byte| *byte == b' ').count();
+    &line[stripped.min(indentation)..]
 }
 
 fn is_closing_fence(line: &str, open: &Fence) -> bool {
@@ -300,6 +309,26 @@ mod tests {
                     attributes: vec!["test_harness".to_owned()],
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn test_three_column_fence_indent_is_removed_from_multiline_raw_string() {
+        let markdown = [
+            "   ```rust",
+            "   let value = r#\"first",
+            "   second",
+            "   \"#;",
+            "   assert_eq!(value, \"first\\nsecond\\n\");",
+            "   ```",
+        ];
+
+        assert_eq!(
+            extract_rust_snippets(&markdown.join("\n")),
+            [RustSnippet {
+                source: "let value = r#\"first\nsecond\n\"#;\nassert_eq!(value, \"first\\nsecond\\n\");".to_owned(),
+                attributes: Vec::new(),
+            }]
         );
     }
 }
