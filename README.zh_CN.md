@@ -7,24 +7,25 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![English Document](https://img.shields.io/badge/Document-English-blue.svg)](README.md)
 
-Qubit Atomic 为 Rust 程序提供原子值、带边界检查的状态计数器，以及可替换的 `Arc` 快照。它让常见并发操作更直接；需要关注并发语义时，也能明确看到观察值、提交值、内存序和重试行为。
+Qubit Atomic 为 Rust 服务提供带默认内存序的原子操作。用一个调用就能检查并更新整数边界，取得更新前或更新后的值，或为并发读者发布一份完整的配置。需要控制同步行为时，可以显式选择内存序。
 
-## 场景：有界分配编号
+## 场景：为工作线程批量分配编号
 
-假设多个请求处理线程要从同一段进程内编号空间领取 ID。先读取再写回会让并发请求拿到相同起点；整数环绕后也可能再次使用旧编号。一次有界原子更新可以完整预留一段范围，或者保持原值不动：
+多个线程从同一个原子值领取编号。一次有界加法同时检查剩余额度和预留区间，两个线程成功时会拿到不同的起点。下面的练习用小范围展示成功和拒绝。
 
 ```rust
 use qubit_atomic::Atomic;
 
 fn main() {
-    let next = Atomic::new(1_u64);
-    assert_eq!(next.relaxed().try_fetch_add_up_to(3, 5), Ok(1));
-    assert_eq!(next.relaxed().try_fetch_add_up_to(2, 5), Err(4));
-    assert_eq!(next.load_relaxed(), 4);
+    let next_id = Atomic::new(1_u64);
+
+    assert_eq!(next_id.relaxed().try_fetch_add_up_to(3, 5), Ok(1));
+    assert_eq!(next_id.relaxed().try_fetch_add_up_to(2, 5), Err(4));
+    assert_eq!(next_id.load_relaxed(), 4);
 }
 ```
 
-第一次调用预留 `[1, 4)`。第二次会越过不包含在范围内的上界 `5`，因此被拒绝，计数器仍为 `4`。应用可以缩小批量后重试，也可以报告编号耗尽。这只在共享同一个进程内原子值的调用者之间协调，不保证跨进程或重启后的唯一性；这类需求应持久化分配状态，或交给适合该范围的系统。
+第一次返回旧值 `1`，分配区间为 `1..4`。第二次需要把游标从 `4` 推到 `6`，超过上界 `5`，所以返回 `Err(4)`。调用方可以缩小批量或报告编号耗尽。这里的编号只在共享该游标的进程内协调。
 
 ## 安装
 
@@ -33,25 +34,26 @@ fn main() {
 qubit-atomic = "0.19"
 ```
 
-最低支持 Rust 版本为 1.100.1。
+最低 Rust 版本为 1.100.1。
 
 ## 如何选择类型
 
-- 基础值、布尔标志、算术和显式比较交换，通常使用 `Atomic<T>`。
-- 计数表示需要拒绝溢出或下溢的状态时，选 `AtomicCount` 或 `AtomicSignedCount`；成功方法返回更新后的新值。
-- 需要发布不可变 `Arc<T>` 快照、短期 guard 或按指针身份替换时，使用 `AtomicRef<T>`。
+| 任务 | 类型 |
+| --- | --- |
+| 记录指标、分配编号或协调单个标志 | `Atomic<T>`，支持整数、布尔和浮点数 |
+| 记录活跃任务数或可正可负的差值 | `AtomicCount` / `AtomicSignedCount`，提供检查式更新并返回新计数 |
+| 热更新配置或路由表 | `AtomicRef<T>`，一次发布或读取整份 `Arc<T>` 快照 |
 
-需要让多个线程共享同一个容器时，用 `Arc::clone` 包住原子对象。克隆容器与读取容器中的值是两件事。`atomic::primitive` 下的具体包装类型提供 `const_new` 和标准库原子访问器，适用于静态初始化或目标平台支持的标准原子互操作。
+使用标准库的 `Arc` 共享容器。若服务状态结构体已经由 `Arc` 持有，原子字段可以直接放在结构体中。
 
 ## 内存序与适用边界
 
-默认 load 使用 Acquire，store 使用 Release，读改写操作使用 AcqRel，失败读取使用 Acquire。自 0.19 起，整数 `fetch_inc`、`fetch_dec`、`fetch_add`、`fetch_sub` 的默认顺序也改为 AcqRel。若它们只是彼此独立的指标，且要保持旧版 Relaxed 行为，可通过 `.relaxed()` 调用。内存序应根据同步协议选择，不能只凭方法名称判断。API 不保证所有目标上的所有操作都是无锁的；特别是 128 位后端取决于编译目标。本文不作未经测量的性能数字或通用无锁承诺。
+标量默认以 `Acquire` 读、`Release` 写、`AcqRel` 执行读改写。上面的游标只负责发号，因此使用 `relaxed()`。当多个字段必须一起生效时，可以用一份不可变快照表示它们，或由应用用锁维护约束。128 位原子的后端随目标平台变化，回退实现可能使用锁。
 
 ## 延伸阅读
 
-- [中文使用手册](doc/user_guide.zh_CN.md) · [English user guide](doc/user_guide.md)
+- [中文使用手册](doc/user_guide.zh_CN.md)涵盖并发接入、各组 API 的用法、配置发布和排障。
 - [API 文档](https://docs.rs/qubit-atomic)
-- [English README](README.md)
 
 ## 测试
 

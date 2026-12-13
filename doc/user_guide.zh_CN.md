@@ -1,131 +1,525 @@
 # Qubit Atomic 使用手册
 
-本手册面向使用 `qubit-atomic` 0.19 协调 Rust 进程内共享状态的开发者。我们沿用一个服务场景：多个工作线程批量领取编号，随后通过标志协调一次性操作，并发布可替换的配置快照。先完成下面的编号分配，再按需阅读后续专题。项目概览见[中文 README](../README.zh_CN.md)，完整签名见[API 文档](https://docs.rs/qubit-atomic)。
+本手册面向熟悉 Rust、希望在服务中使用原子操作的开发者，适用于 `qubit-atomic 0.19.x`。从一个服务内的批量发号器开始，再处理同一服务的并发容量、一次性操作和配置热更新。
 
-## 一次领取完整编号段
+从[接入示例](#接入服务并验证发号)开始，可以走通安装、并发调用和错误处理。随后可按任务查阅。
 
-服务从 `next = 1` 开始。每个工作线程申请三个编号，`5` 是不包含在可分配范围内的上界。成功调用返回操作前观察到的值；更新要么整体成功，要么完全不写入：
+- 数值与计数：[标量读写](#读取设置和取出原子值)、[整数边界](#为整数更新选择边界策略)、[状态计数](#限制同时运行的任务数)、[浮点指标](#更新浮点指标)
+- 并发协调：[布尔与比较交换](#用标志领取一次性操作)、[内存序](#根据同步协议选择内存序)、[引用快照](#让一条请求始终使用同一版配置)
+- 集成与排障：[静态初始化和互操作](#静态初始化和平台相关用法)、[失败诊断](#诊断失败与判断是否重试)、[常见症状](#按现象排查)
 
-```rust
-use qubit_atomic::Atomic;
+不带 `fn main()` 的 Rust 片段可以放入临时程序的 `main` 函数运行。
 
-fn main() {
-    let next = Atomic::new(1_u64);
-    assert_eq!(next.relaxed().try_fetch_add_up_to(3, 5), Ok(1));
-    assert_eq!(next.relaxed().try_fetch_add_up_to(2, 5), Err(4));
-    assert_eq!(next.load_relaxed(), 4);
-}
+## 接入服务并验证发号
+
+把依赖加入 `Cargo.toml`。最低 Rust 版本为 1.100.1。
+
+```toml
+[dependencies]
+qubit-atomic = "^0.19"
 ```
 
-第一个工作线程领取 `[1, 4)`。下一个批次的结束位置是 `6`，超过不包含在范围内的上界 `5`，因此返回 `Err(4)`，计数器仍为 `4`，没有部分发号。服务可以缩小批量后重试，也可以返回耗尽错误。这个例子只演示进程内内存协调，不是持久化编号服务。若要保证重启后唯一，应用必须持久化分配状态；多个进程共同分配时，应由共享数据库或专门服务协调。
+服务要给每批请求分配一段连续的任务编号。所有工作线程必须使用同一个 `Atomic<u64>` 游标。把它放在服务状态里，并将引用传给 `reserve_ids`。如果状态需要跨线程持有，给整个状态套一层 `Arc`。
 
-## 把业务拒绝交给应用处理
-
-有时应用需要在提交前拒绝请求，例如批量大小为零。可以在 `try_update_with` 回调中完成校验和溢出检查。发生竞争时回调可能重跑，所以不要在里面执行外部副作用。成功返回的区间对应真正提交的新值；失败则原子值保持不变：
+下面的 `reserve_ids` 可以放进服务模块。将完整代码复制到 `src/main.rs` 后运行 `cargo run`，两个工作线程各领三个编号，断言检查区间互不重叠、耗尽时拒绝且游标保持在 `7`。仓库的 [counter 示例](../examples/counter.rs) 演示固定边界的短写法，可在仓库根目录运行 `cargo run --example counter`。
 
 ```rust
+use std::{ops::Range, thread};
 use qubit_atomic::Atomic;
-use std::ops::Range;
 
-fn allocate(next: &Atomic<u64>, n: u64, limit: u64) -> Result<Range<u64>, &'static str> {
+#[derive(Debug, PartialEq, Eq)]
+enum AllocationError {
+    EmptyBatch,
+    Unavailable { next: u64 },
+}
+
+fn reserve_ids(
+    next: &Atomic<u64>,
+    size: u64,
+    end_exclusive: u64,
+) -> Result<Range<u64>, AllocationError> {
     next.relaxed().try_update_with(|start| {
-        if n == 0 { return Err("empty batch"); }
-        let end = start.checked_add(n).filter(|&v| v <= limit).ok_or("exhausted")?;
+        if size == 0 {
+            return Err(AllocationError::EmptyBatch);
+        }
+        let end = start
+            .checked_add(size)
+            .filter(|&end| end <= end_exclusive)
+            .ok_or(AllocationError::Unavailable { next: start })?;
         Ok((end, start..end))
     })
 }
 
 fn main() {
     let next = Atomic::new(1_u64);
-    assert_eq!(allocate(&next, 3, 5), Ok(1..4));
-    assert_eq!(allocate(&next, 2, 5), Err("exhausted"));
-    assert_eq!(allocate(&next, 0, 5), Err("empty batch"));
-    assert_eq!(next.load_relaxed(), 4);
+    let mut ranges = thread::scope(|scope| {
+        let a = scope.spawn(|| reserve_ids(&next, 3, 7));
+        let b = scope.spawn(|| reserve_ids(&next, 3, 7));
+        [a.join().unwrap().unwrap(), b.join().unwrap().unwrap()]
+    });
+    ranges.sort_by_key(|range| range.start);
+
+    assert_eq!(ranges, [1..4, 4..7]);
+    assert_eq!(reserve_ids(&next, 1, 7), Err(AllocationError::Unavailable { next: 7 }));
+    assert_eq!(reserve_ids(&next, 0, 7), Err(AllocationError::EmptyBatch));
+    assert_eq!(next.load_relaxed(), 7);
 }
 ```
 
-函数返回后，服务再决定是否记录日志、写数据库或重试。不要在闭包中发送消息、写数据库或累加另一个指标：比较交换失败后，闭包可能再次执行。也不要再 load 一次来拼出结果；成功尝试返回的区间就是已提交的结果。
+`try_update_with` 把候选游标和业务结果一起交给原子更新。闭包返回 `Ok((end, range))` 时尝试提交 `end`，调用成功后交回该次提交对应的 `range`。如果闭包返回错误，本次调用不写入。服务收到 `EmptyBatch` 可拒绝请求，收到 `Unavailable` 可缩小批量或报告耗尽。其他线程仍可推进游标，所以错误中的 `next` 是这次拒绝所观察的值。
 
-## 选择合适的状态类型
+竞争时，库会用新观察值重新调用闭包。闭包只计算候选值和区间。写日志、投递任务等一次性动作放在成功返回后，并直接使用返回的区间。投递失败可能留下编号空洞。跨进程或重启后仍需唯一的编号，应由共享存储或外部服务分配。
 
-基础值和算术使用 `Atomic<T>`。它的 `fetch_*` 返回操作前观察到的值；以 `_and_get` 结尾的方法返回成功提交的新值。`relaxed()` 和 `seq_cst()` 视图为该视图上的读改写操作选择内存序。普通 `load`、`store` 分别采用文档规定的 Acquire 和 Release 默认值。
+固定边界且只需要起点时，可以直接使用 `try_fetch_add_up_to`。其中的上限允许候选游标等于边界，所以 `end_exclusive` 本身不会被发出。编号游标只维护自身状态，使用 `Relaxed` 即可。
 
-如果计数表示状态，溢出或下溢就不该环绕，选 `AtomicCount` 或 `AtomicSignedCount`。它们成功时返回更新后的计数，try 方法则在越界时报告错误且不改变值。普通检查式操作会在溢出或下溢时 panic；若析构期间 panic 会中断清理或造成二次 panic，就不要在 `Drop` 中调用这类方法。
+## 读取、设置和取出原子值
 
-静态初始化可用 `atomic::primitive` 下的具体类型，例如 `AtomicU64::const_new`。运行期通常使用泛型构造函数 `Atomic<T>::new`。具体包装类型只在对应标准类型存在且目标支持时，才提供标准库原子访问器。
+`Atomic<T>` 支持 `bool`、所有标准整数和 `f32/f64`。运行时用 `new(value)` 或 `From<T>` 构造，标量的 `Default` 使用 `T::default()`。给整数字面量加类型后缀，或写成 `Atomic::<u64>::new(0)`，可以明确整数宽度。需要跨线程持有同一个容器时，克隆外层的 `Arc`。
 
-## 分配、计数与算术策略
+| 方法 | 何时使用 | 返回值 |
+| --- | --- | --- |
+| `load()` | 读取当前观察值，例如采样游标 | 观察到的标量副本 |
+| `store(value)` | 无条件设置目标值 | `()` |
+| `swap(value)` | 无条件设置并收集被替换值，例如读出并清零一批指标 | 本次被替换的值 |
+| `into_inner()` | 独占容器所有权时取出最终值 | 容器中的标量，调用消耗容器 |
 
-整数 `fetch_add`、`fetch_sub`、`fetch_inc`、`fetch_dec` 遵循 Rust 原子整数的环绕行为。若指标允许模数回绕，这种语义很合适；有限编号空间则不适用。`try_fetch_add` 和 `try_fetch_sub` 会在算术溢出时拒绝；无符号 `try_fetch_add_up_to`、`try_fetch_sub_down_to` 还会检查候选值的阈值。候选值恰好等于阈值时算成功。`fetch_*` 返回旧值而不是新计数；业务需要提交后的值时应选 `*_and_get`。
+下面模拟一个指标收集周期。调用 `swap(0)` 后，可用返回值上报这一批数据。用两次操作分开读和清零，会让中途的增量被清零覆盖。
 
-例如，`AtomicCount::new(6).try_add_up_to(4, 10)` 成功并返回新值 `10`；达到上限后再递增会返回错误。增量为零是合法操作，值保持不变。零值不能递减。应用应处理调用返回的错误分支，不要重新读取并猜测期间是否有其他线程改变过状态。完整方法列表及有符号/无符号边界见 API 文档。
+```rust
+use qubit_atomic::Atomic;
 
-## 用布尔标志选出一个工作线程
+let requests = Atomic::from(0_u64);
+assert_eq!(requests.load(), 0);
+requests.store(5);
+assert_eq!(requests.swap(0), 5);
+assert_eq!(requests.into_inner(), 0);
+```
 
-[布尔标志示例](../examples/boolean_flag.rs)通过 `Arc` 共享 `Atomic<bool>`，让每个工作线程尝试把状态从 `false` 强比较交换为 `true`。只有一个线程能赢得这次状态迁移，示例也会断言胜者恰好一个。抢到执行权并不代表任务已经完成。如果进程可能在领取之后、完成之前退出，单个布尔值无法恢复任务；应分别表示领取和完成状态，或使用持久化任务队列。
+一次读取取得的是当时的观察值。需要让条件和修改一起生效时，使用下面章节的条件更新。泛型代码可用 `AtomicValue` 约束标量读写，用 `AtomicNumber`、`AtomicInteger`、`AtomicUnsignedInteger` 或 `AtomicFloat` 表达更具体的值域。这些约束对应库支持的封闭类型集合。部分方法只实现在具体类型上，例如 `Atomic<u64>` 的有界操作和部分显式内存序算术；泛型参数受整数约束时，仍须核对该方法是否提供泛型入口。
 
-只读 load 和写入 store 默认分别采用 Acquire 与 Release。RMW 视图可在支持的顺序对中选择 Relaxed、Acquire、Release、AcqRel 或 SeqCst；比较交换失败时实际执行读取，因此失败顺序不能是 Release 或 AcqRel。SeqCst 为 SeqCst 操作建立统一全序，但不能在缺少正确同步关系时让普通非原子访问自动安全。应依据协议选择足够的内存序，不要机械削弱已有顺序。
+## 为整数更新选择边界策略
 
-## 条件满足时才更新
+整数指标、循环序号和有限的编号空间对溢出有不同要求。对无符号数，减法低于零也算越界；对有符号数，检查覆盖类型的上下界。
 
-强比较交换返回 `Result<observed, actual>`：`Ok` 表示写入成功，携带被替换的值；`Err` 携带阻止本次更新的实际值。弱比较交换可能虚假失败，即使返回的实际值看起来等于 expected，也必须检查 `Result`。0.18 的 `compare_set` 名称已由 `compare_exchange` 替代。
+| 策略 | 方法 | 提交值与返回值 |
+| --- | --- | --- |
+| 环绕 | `fetch_add/sub/inc/dec`，`add/sub/inc/dec_and_get` | 到类型边界时环绕。`fetch_*` 返回旧值，`*_and_get` 返回提交的新值 |
+| 检查 | `try_fetch_add/sub/inc/dec`，`try_add/sub/inc/dec_and_get` | 越界时返回 `Err(观察值)`。成功分别返回 `Ok(旧值)` 或 `Ok(新值)` |
+| 饱和 | `fetch_saturating_add/sub` | 结果截到类型边界，返回旧值。用于允许到达上限后停止增长的指标 |
+| 有界 | 无符号整数的 `try_fetch_add_up_to`、`try_fetch_inc_up_to`、`try_fetch_sub_down_to`、`try_fetch_dec_down_to` | 检查算术和候选值是否满足给定阈值，成功返回旧值，拒绝返回观察值 |
 
-`fetch_update` 会不断尝试，直到候选值提交，并返回被替换的观察值；`update_and_get` 返回提交的新值。两者的闭包都是 `FnMut`，竞争时可能执行多次。`try_fetch_update` 和 `try_update_and_get` 的闭包用 `Some(candidate)` 尝试提交候选值，用 `None` 拒绝；拒绝时公共方法返回 `Err(observed_value)`。`try_update_with` 可返回业务错误且保持状态不变。外部副作用放在成功返回之后。需要随结果返回的数据应从成功闭包带出，不要再 load 一次。
+下例用 `u8` 便于看清边界。发号器可以选检查式或有界操作，避免回绕后重复使用编号。指标如果接受饱和，读到最大值时只能知道计数至少到过该上限。
 
-以前的 `fetch_*_with_ordering` 现在通过 `rmw(order).fetch_*` 使用。应依据协议选择顺序，并确保失败顺序适用于 load。迁移时不能把显式 SeqCst 悄悄改成默认方法。
+```rust
+use qubit_atomic::Atomic;
 
-## 发布配置快照
+let value = Atomic::new(254_u8);
+assert_eq!(value.fetch_inc(), 254);
+assert_eq!(value.try_fetch_inc(), Err(255));
+assert_eq!(value.fetch_saturating_add(9), 255);
+assert_eq!(value.inc_and_get(), 0);
+assert_eq!(value.try_sub_and_get(1), Err(0));
+assert_eq!(value.try_add_and_get(4), Ok(4));
+assert_eq!(value.try_fetch_add_up_to(1, 5), Ok(4));
+assert_eq!(value.try_fetch_sub_down_to(3, 3), Err(5));
+assert_eq!(value.try_fetch_dec_down_to(4), Ok(5));
+assert_eq!(value.load(), 4);
+```
 
-[引用示例](../examples/reference.rs)让 `AtomicRef<T>` 保存不可变配置。guard 可解引用为观察到的值，并在短期读取期间保持该快照存活。用 `guard.as_arc()` 借用其中的 `Arc`，用 `guard.into_arc()` 取出 `Arc`；需要拥有快照时也可直接 `load()`。guard 不宜长期持有，否则旧快照会继续存活并延迟回收。
+`up_to` 和 `down_to` 都允许候选值恰好等于阈值。零增量也会检查阈值，满足条件可以提交等值的读改写。阈值是本次调用传入的参数。若阈值与其他状态必须一起验证，将它们放入同一容器或由应用同步。
 
-`AtomicRef` 的 `compare_exchange` 比较 `Arc` 分配身份，不比较 `T` 的值。若当前发布的是另一块分配，即使字段相同，旧 expected 也会失败。如果中间换过状态后又重新装回同一个 `Arc`，指针身份无法识别这段 ABA 历史；需要追踪历史时，为每个版本创建新分配，或另设单调版本号。用 `AtomicRef::new(current.load())` 可根据当前快照创建独立容器，之后的替换互不影响。需要共享同一容器时，在 `AtomicRef` 外使用 `Arc::clone`。
+### 合并待处理事件和记录高水位
 
-`AtomicRef` 使用 `arc-swap` 管理受保护读取与回收，其默认策略可能比基础原子默认内存序更强。不要宣称引用操作在所有平台上有固定指令成本。`SnapshotGuard` 适合短期受保护读取；快照需要逃逸到其他作用域时，应明确取得 `Arc` 所有权。
+整数位运算返回更新前的整个位图。用 `fetch_or(mask)` 置位，用 `fetch_and(!mask)` 清除指定的位，用 `fetch_xor(mask)` 翻转指定的位，`fetch_not()` 翻转全部位。工作线程可以置位标记待处理事件，消费者用一次 `swap(0)` 取走标记。同一位重复置位会合并。每次事件都要单独交付时使用队列。
 
-## 特殊值与目标平台
+`fetch_max(candidate)` 用于高水位，`fetch_min(candidate)` 用于最小值记录。两者都返回旧值。比如记录最高并发数时，只有候选值大于返回的旧值，才是这次调用提高了高水位。
 
-`Atomic<f32>` 和 `Atomic<f64>` 的 CAS 按原始位比较：`0.0` 与 `-0.0` 不相同，NaN 的 payload 也必须一致。浮点运算可能得到无穷、NaN，或因舍入而保持原值。若业务要求结果有限，应使用条件更新；返回的新浮点数是实际提交的候选位模式，不是再次计算所得。
+```rust
+use qubit_atomic::Atomic;
 
-`i128` 和 `u128` 使用 `portable-atomic`。目标平台决定原生原子支持和 fallback；缺少合适指令时 fallback 可能使用锁。固定宽度整数的宽度不变，`isize` 与 `usize` 则随目标指针宽度变化。浮点类型以及没有对应标准类型的目标组合没有匹配的 `std` 原子访问器。依赖访问器前先核对目标 API，也不要推断所有平台都无锁。
+let pending = Atomic::new(0_u8);
+assert_eq!(pending.fetch_or(0b0011), 0);
+assert_eq!(pending.fetch_and(!0b0001), 0b0011);
+assert_eq!(pending.fetch_xor(0b0110), 0b0010);
+assert_eq!(pending.swap(0), 0b0100);
+assert_eq!(pending.fetch_not(), 0);
+assert_eq!(pending.swap(0), u8::MAX);
 
-## 从 0.18.x 迁移
+let high_water = Atomic::new(8_usize);
+assert_eq!(high_water.fetch_max(12), 8);
+assert_eq!(high_water.fetch_max(9), 12);
+let minimum = Atomic::new(8_u64);
+assert_eq!(minimum.fetch_min(6), 8);
+assert_eq!(minimum.load(), 6);
+```
 
-先搜索整数自增、自减、加法和减法调用。0.19 中 `fetch_inc`、`fetch_dec`、`fetch_add`、`fetch_sub` 名称不变，但默认内存序已加强为 AcqRel。纯独立指标若明确需要旧版 Relaxed 行为，应逐处改为 `.relaxed().fetch_*`。如果值还参与发布过程，就重新检查整个同步设计；顺序变化对性能的影响应在目标平台单独测量。
+## 限制同时运行的任务数
 
-| 0.18 接口或假设 | 0.19 迁移方式 |
+用 `AtomicCount` 跟踪正在运行的任务。任务启动前调用 `try_add_up_to(batch, capacity)`，成功后再调度，拒绝时排队或返回繁忙。任务结束或启动失败后，应用按实际已预留的数量归还。计数器只检查数值边界，申请者身份和重复归还由应用管理。
+
+```rust
+use qubit_atomic::AtomicCount;
+
+fn main() {
+    let active = AtomicCount::zero();
+    assert_eq!(active.try_add_up_to(2, 3), Ok(2));
+    assert_eq!(active.try_add_up_to(2, 3), Err(2));
+    assert_eq!(active.try_inc_up_to(3), Ok(3));
+    assert_eq!(active.try_sub(2), Ok(1));
+    assert_eq!(active.try_dec(), Ok(0));
+    assert_eq!(active.try_dec(), Err(0));
+}
+```
+
+`Ok(2)` 表示本次接纳后有两个活跃任务。第二批得到 `Err(2)`，应用可以只尝试接纳一个。减到零表示这次操作把计数降到了零。停机流程还要先关闭接纳入口，才能把归零用于完成判断。`load()` 和 `is_zero()` 都只读一次，后续动作仍可能和其他线程竞争。
+
+`AtomicCount` 使用 `usize`，可正可负的差值用 `AtomicSignedCount`（`isize`）。两者的普通 `inc/dec/add/sub` 在越界时 panic，`try_*` 方法返回 `Err(观察值)`。成功的计数器更新返回新计数。需要固定整数宽度或饱和语义时，选择 `Atomic<T>`。普通整数加减会环绕，检查式操作拒绝越界，饱和加减停在类型边界。
+
+### 查询计数和匹配归还结果
+
+`new(value)` 和 `zero()` 可用于静态初始化。日常用 `load()` 采样，独立指标可用 `load_relaxed()`，顺序一致的协议可用 `load_seq_cst()`。`is_zero()`、`is_positive()` 以及有符号计数的 `is_negative()` 各读取一次。若要基于同一个时点判断正负和零，读取一次后检查局部变量。
+
+普通的 `inc/dec/add/sub` 适合应用已能保证边界的路径。输入或竞争可能使边界检查失败时，用 `try_inc/try_dec/try_add/try_sub` 匹配结果。无符号计数另提供 `try_inc_up_to`、`try_add_up_to`、`try_dec_down_to`、`try_sub_down_to`，阈值包含端点，成功值仍为新计数。比如某类计数必须至少保留两个单位时，用 `try_sub_down_to(amount, 2)` 检查扣减后的数值。对有符号计数，`sub(delta)` 表示减去带符号的参数，因此减去负数会增加计数。
+
+```rust
+use qubit_atomic::{AtomicCount, AtomicSignedCount};
+
+let active = AtomicCount::new(5);
+assert_eq!(active.try_sub_down_to(3, 2), Ok(2));
+assert_eq!(active.try_dec_down_to(2), Err(2));
+assert!(active.is_positive());
+assert_eq!(active.sub(2), 0);
+assert!(active.is_zero());
+
+let balance = AtomicSignedCount::zero();
+assert_eq!(balance.dec(), -1);
+assert!(balance.is_negative());
+assert_eq!(balance.add(4), 3);
+assert_eq!(balance.try_sub(-2), Ok(5));
+assert_eq!(AtomicSignedCount::new(isize::MIN).try_dec(), Err(isize::MIN));
+```
+
+`Err(观察值)` 或边界 panic 表示本次调用没有完成写入。值可能已被其他调用改变。若归还需要在析构中发生，应显式处理检查式方法的错误，避免清理路径因下溢而 panic。
+
+## 用标志领取一次性操作
+
+多个工作线程同时尝试领取初始化任务时，可以用强比较交换把 `false` 改成 `true`。成功方执行初始化，失败方跳过领取。下面检查两个返回分支。运行 `cargo run --example boolean_flag` 可验证并发下只有一个领取者。
+
+```rust
+use qubit_atomic::Atomic;
+
+fn main() {
+    let claimed = Atomic::new(false);
+    assert_eq!(claimed.compare_exchange(false, true), Ok(false));
+    assert_eq!(claimed.compare_exchange(false, true), Err(true));
+}
+```
+
+`Ok(旧值)` 表示完成了状态切换，`Err(观察值)` 表示本次未提交。领取和完成是两个阶段。其他线程若要等待初始化结束，需要单独的完成状态或同步原语。手写重试循环时可用 `compare_exchange_weak`，即使观察值恰好等于预期值也要检查 `Result`，因为弱比较交换允许虚假失败。
+
+### 用布尔操作维护请求标志
+
+无条件置位和清除可用 `fetch_set()`、`fetch_clear()`，需要翻转就用 `fetch_not()`。它们都返回修改前的状态。比如工作线程置位“需要刷新”，后台线程可以用 `fetch_clear()` 领取并清除这次标志。逻辑组合用 `fetch_and`、`fetch_or`、`fetch_xor`，也都返回旧状态。
+
+`set_if_false(new)` 和 `set_if_true(new)` 接受要写入的布尔值，匹配时返回 `Ok(())`，否则返回 `Err(观察值)`。参数可以和预期状态相同，此时一次成功比较交换仍可提交等值修改。
+
+```rust
+use qubit_atomic::Atomic;
+
+let refresh = Atomic::new(false);
+assert!(!refresh.fetch_set());
+assert!(refresh.fetch_clear());
+assert!(!refresh.fetch_not());
+assert!(refresh.fetch_and(false));
+assert!(!refresh.fetch_or(true));
+assert!(refresh.fetch_xor(true));
+assert_eq!(refresh.set_if_true(false), Err(false));
+assert_eq!(refresh.set_if_false(true), Ok(()));
+```
+
+需要显式内存序时，布尔类型可以用 `rmw(order).swap(new)` 或 `rmw(order).compare_exchange(expected, new)`。有序的逻辑修改可以写成 `rmw(order).fetch_update(|old| old & mask)`，并遵守更新闭包的重试规则。
+
+### 读取比较交换结果
+
+强比较交换只在预期值不匹配时失败。弱比较交换可虚假失败，适合调用者已经准备重试的路径。对于浮点强比较交换，匹配依据是原始位。应通过方法的结果分支判断成功。
+
+| 方法 | 成功结果 | 失败结果 |
+| --- | --- | --- |
+| `compare_exchange`、`compare_exchange_weak` | `Ok(旧值)` | `Err(观察值)` |
+| `compare_set`、`compare_set_weak` | `Ok(())` | `Err(观察值)` |
+| `compare_and_exchange` | 直接返回被替换的值 | 直接返回观察值 |
+| `compare_and_exchange_weak` | `Ok(旧值)` | `Err(观察值)` |
+
+如果只想尝试一次，调用强版本并处理失败。如果要重试，用失败返回的观察值重新计算候选，避免以过期候选覆盖其他线程的更新。下面手写“推进到至少目标值”的循环，实际只需要高水位时，也可直接用 `fetch_max`。
+
+```rust
+use qubit_atomic::Atomic;
+
+fn advance_to_at_least(observed_seq: &Atomic<u64>, target: u64) {
+    let mut current = observed_seq.load();
+    while current < target {
+        match observed_seq.compare_exchange_weak(current, target) {
+            Ok(_) => return,
+            Err(observed) => current = observed,
+        }
+    }
+}
+
+let seq = Atomic::new(6_u64);
+advance_to_at_least(&seq, 8);
+advance_to_at_least(&seq, 7);
+assert_eq!(seq.compare_set(7, 9), Err(8));
+assert_eq!(seq.compare_and_exchange(8, 10), 8);
+assert_eq!(seq.load(), 10);
+```
+
+### 根据结果选择更新方法
+
+| 需要的结果 | 方法 |
 | --- | --- |
-| 具体标量类型；静态 `AtomicU64::new(v)` | 具体类型现在是别名；const 场景用 `AtomicU64::const_new(v)`。运行期仍可用 `new`。删除别名和泛型包装的重复 trait 实现。 |
-| 标量 `inner()` | 目标提供时改用 `as_std_atomic()` 或 `as_std_bits()`；仅需后端专属操作时直接持有对应后端。 |
-| `AtomicRef::fork()` | 独立容器使用 `AtomicRef::new(current.load())`；要共享容器则对容器调用 `Arc::clone`。 |
-| 旧 guard 的 Arc 借用或提取方法 | 改用 `guard.as_arc()`、`guard.into_arc()`；现在直接解引用得到 `T`。 |
-| `try_update(f) -> Option<T>` | 改用 `try_fetch_update(f)`；只有确实要丢弃拒绝值时才加 `.ok()`。 |
-| `try_update_and_get(f) -> Option<T>` | 方法名保留；拒绝结果改为 `Result` 并保留被拒绝的输入。 |
-| `compare_set`、`compare_set_weak` | 改用 `compare_exchange`、`compare_exchange_weak`；只有不需要成功返回的旧值时才 `.map(|_| ())`。 |
-| `compare_and_exchange`、`compare_and_exchange_weak` | 改用标准拼写 `compare_exchange`、`compare_exchange_weak`，并显式匹配 `Result`。 |
-| `fetch_*_with_ordering` | 改为 `rmw(order).fetch_*`，保留原本想要的顺序对。 |
-| 布尔 `set_if_false` 等 | 用强比较交换明确表达源状态和目标状态。 |
-| 整数 `fetch_mul/div` | 用 `fetch_update(|x| x.wrapping_mul(k))` 或相应除法；另行确认除零行为。 |
-| 浮点 `fetch_mul/div` | 用 `fetch_update(|x| x * k)` 或相应除法。 |
-| `fetch_accumulate(v, f)`、`accumulate_and_get` | 用 `fetch_update(|x| f(x, v))` 或 `update_and_get`。 |
-| 计数器 `get()` 和 try 方法 | 改用 `load()` 和 `Result`；计数器成功操作仍返回新值。 |
-| `ArcAtomic*` | 使用 `Arc::new(...)`、`Arc::clone`；已有 `Arc` 时直接传递。 |
-| 引用 `inner()` 和公开后端 guard | 删除 `inner()`；改用 `SnapshotGuard`。确实需要完整后端接口时直接持有 `ArcSwap`。 |
-| 导出的测试辅助 API | 将测试移到 crate 内部；外部使用者只依赖公共行为。 |
+| 无条件更新，拿到旧值或提交的新值 | `fetch_update` / `update_and_get` |
+| 闭包以 `None` 拒绝，调用者需要保留观察值 | `try_fetch_update` 返回 `Ok(旧值)`，`try_update_and_get` 返回 `Ok(新值)`，两者拒绝时都返回 `Err(观察值)` |
+| 返回业务错误，或带出与成功提交绑定的结果 | `try_update_with` |
 
-新旧值的 Rust 类型相同，编译器无法发现把返回方向理解反了。失败后不要重新 load 来重建观察值；保留显式 SeqCst 选择；区分共享原子容器的 clone 与复制出的快照。
+闭包返回与输入相同的候选值仍会尝试提交。读取一次、判断、再写回是多步操作。条件和修改需要一起生效时，将两者放入一次条件更新。
+
+更新闭包接收该轮观察值。无条件方法需要返回一个候选值，条件方法用 `Some(candidate)` 尝试提交、用 `None` 拒绝。`try_update_with` 用 `Result<(候选值, 业务结果), 业务错误>` 区分提交候选与业务拒绝。上面的发号器展示了这种用法。下面单独验证取旧值、取新值和拒绝结果。业务逻辑应使用相应的返回值，避免在成功后再次读取来还原本次结果。
+
+```rust
+use qubit_atomic::Atomic;
+
+let batch_size = Atomic::new(2_u64);
+assert_eq!(batch_size.fetch_update(|n| n * 2), 2);
+assert_eq!(batch_size.update_and_get(|n| n + 1), 5);
+assert_eq!(batch_size.try_fetch_update(|n| (n < 6).then_some(6)), Ok(5));
+assert_eq!(batch_size.try_update_and_get(|n| (n > 0).then_some(0)), Ok(0));
+assert_eq!(batch_size.try_fetch_update(|n| (n > 0).then_some(1)), Err(0));
+```
+
+竞争可能让候选失效，库会重新执行闭包。闭包 panic 时该轮尚未提交，其他调用或闭包自身已经完成的写入依然有效。候选相等、显式拒绝和比较交换失败是不同的结果，分别对应等值提交、结束调用和按新观察值重试。
+
+### 根据同步协议选择内存序
+
+| 操作 | 默认内存序 |
+| --- | --- |
+| 标量 `load`、计数器 `load` | `Acquire` |
+| 标量 `store` | `Release` |
+| 标量读改写、计数器更新 | `AcqRel`，失败 CAS 用 `Acquire` |
+
+像编号游标或独立指标可以通过 `relaxed()` 选择宽松的读改写。用标志发布数据时，发布方在准备好数据后执行 release 操作，读方必须用 acquire 操作观察到对应发布，才能借此建立同步。需要其他顺序时，使用 `rmw(RmwOrder::…)` 或 `seq_cst()`。读写使用容器上的方法，如 `load_relaxed()`、`store_seq_cst()`。引用快照的同步由 `arc-swap` 的默认策略提供。
+
+#### 显式读写与读改写视图
+
+标量的 `load_relaxed()` / `store_relaxed(value)` 适用于只关心该存储位置的读写。`load_seq_cst()` / `store_seq_cst(value)` 参与所有 SeqCst 操作的全序。需要替换或累计时，在标量上用 `rmw(order)` 借出 `Rmw<'_, T>`，在计数器上借出 `CountRmw<'_, T>`。快捷方法 `relaxed()`、`seq_cst()` 等价于对应的 `rmw` 调用。选择只作用于通过该视图执行的读改写，容器的默认顺序仍供其他调用使用。
+
+| `RmwOrder` | 成功的读改写 | 失败的 CAS 或 CAS 循环中的初次读取 |
+| --- | --- | --- |
+| `Relaxed` | Relaxed | Relaxed |
+| `Acquire` | Acquire | Acquire |
+| `Release` | Release | Relaxed |
+| `AcqRel` | AcqRel | Acquire |
+| `SeqCst` | SeqCst | SeqCst |
+
+失败的 CAS 只有读取效果。指定 `Release` 时，只有成功写入才能发布先前写入的数据。下面演示单次发布：发布者先写数据，再用带 Release 的 `swap` 置位。读者通过默认 Acquire 的 `load` 观察到置位后，再读取数据。示例用轮询演示顺序；长时间等待适合使用阻塞同步原语。
+
+```rust
+use qubit_atomic::{Atomic, RmwOrder};
+use std::thread;
+
+let payload = Atomic::new(0_u64);
+let ready = Atomic::new(false);
+thread::scope(|scope| {
+    scope.spawn(|| {
+        payload.store_relaxed(42);
+        assert!(!ready.rmw(RmwOrder::Release).swap(true));
+    });
+    while !ready.load() {
+        thread::yield_now();
+    }
+    assert_eq!(payload.load_relaxed(), 42);
+});
+```
+
+`Rmw` 支持通用的交换、CAS 和闭包更新，并按具体标量类型提供算术和位运算。计数器视图提供计数器允许的检查式与有界方法，调用 `active.relaxed().try_inc_up_to(limit)` 时仍执行容量检查。
+
+## 让一条请求始终使用同一版配置
+
+把需要一起更新的批量上限和超时放在同一个不可变配置里。每条请求只从 `AtomicRef<Config>` 读取一次，再从该快照取出所需字段。短读用 `load_guard()`。需要把快照传给别的组件时，用 `load()` 取得可持有的 `Arc<T>`，或者用 `guard.into_arc()` 继续持有刚读到的那一版。
+
+```rust
+use std::sync::Arc;
+use qubit_atomic::AtomicRef;
+
+#[derive(Debug)]
+struct Config {
+    batch_limit: u64,
+    timeout_ms: u64,
+}
+
+fn main() {
+    let config = Arc::new(AtomicRef::from_value(Config {
+        batch_limit: 3,
+        timeout_ms: 100,
+    }));
+    let reader = Arc::clone(&config);
+    let before = reader.load_guard();
+
+    let replacement = Arc::new(Config {
+        batch_limit: 5,
+        timeout_ms: 150,
+    });
+    let old = config.compare_exchange(before.as_arc(), replacement).unwrap();
+    assert_eq!((old.batch_limit, old.timeout_ms), (3, 100));
+
+    let after = reader.load();
+    assert_eq!((after.batch_limit, after.timeout_ms), (5, 150));
+    assert_eq!((before.batch_limit, before.timeout_ms), (3, 100));
+
+    let stale_edit = Arc::new(Config {
+        batch_limit: 8,
+        timeout_ms: 100,
+    });
+    let observed = config.compare_exchange(before.as_arc(), stale_edit).unwrap_err();
+    assert!(Arc::ptr_eq(&observed, &after));
+}
+```
+
+示例中的发布完成后，接下来的读取拿到新版配置。此前取得的 guard 在持有期间仍能访问原快照。运行 `cargo run --example reference` 可验证发布和冲突场景。`compare_exchange` 比较 `Arc` 的分配身份，`as_arc()` 借出 guard 已观察的引用。遇到冲突，应用可用 `Err` 返回的快照重算改动，或报告版本冲突。如果中间换走又装回同一个 `Arc`，身份比较仍可能成功。若需要检测中间的替换，每次发布使用新的快照分配或加入版本协议。
+
+`store` 直接发布，`swap` 还把旧快照交给调用方。旧快照会存活到其最后一个所有者释放为止。若载荷的析构可能 panic，要注意替换后的旧值可能在提交后才析构，失败候选也可能在返回冲突结果前析构。遇到 panic 时不能据此推断发布已回滚。
+
+### 选择引用发布和更新方法
+
+有现成的 `Arc<T>` 时用 `AtomicRef::new(arc)`，持有普通的 `T` 时用 `from_value(value)` 由容器分配初始快照。`load()` 取得拥有所有权的 `Arc<T>`，可以缓存或交给其他组件。短暂读字段用 `load_guard()`。当同一次读既要看字段又要用于身份比较时，用 `guard.as_arc()` 借用同一分配；后续需要拥有同一快照时，消耗 guard 调用 `into_arc()`。用 `Arc::clone` 共享外层容器时，读者会继续得到后续发布的版本。
+
+| 发布方式 | 返回值与用途 |
+| --- | --- |
+| `store(arc)` | 无条件发布，返回 `()`。适合管理端已经决定要安装哪份完整配置 |
+| `swap(arc)` | 无条件发布，返回被替换的 `Arc<T>`。适合调用方要保留或控制释放旧快照 |
+| `compare_exchange(&expected, arc)` | 身份匹配时返回 `Ok(旧 Arc)`，否则返回 `Err(观察到的 Arc)` |
+| `fetch_update` / `update_and_get` | 闭包基于 `&Arc<T>` 生成下一份快照，分别返回旧快照和提交后的快照 |
+| `try_fetch_update` / `try_update_and_get` | 闭包返回 `Option<Arc<T>>`，拒绝时交回该轮观察到的快照，成功时分别返回旧快照或提交的快照 |
+| `try_update_with` | 闭包返回候选快照和业务结果，或直接返回业务错误。成功后适合记录本次发布的版本号 |
+
+下面模拟并发管理端的配置版本约束。应用传入候选版本，函数式更新基于每轮看到的最新观察值验证它。拒绝时可以把观察版本交给调用者，让调用者重新读取配置或报告冲突。
+
+```rust
+use qubit_atomic::AtomicRef;
+use std::sync::Arc;
+
+#[derive(Debug)]
+struct Config {
+    revision: u64,
+    batch_limit: u64,
+}
+
+let config = AtomicRef::from_value(Config { revision: 1, batch_limit: 3 });
+let revision = config.try_update_with(|current| {
+    if current.revision >= 2 {
+        return Err(current.revision);
+    }
+    let next = Arc::new(Config { revision: 2, batch_limit: 5 });
+    Ok((next, 2))
+});
+assert_eq!(revision, Ok(2));
+let rejected = config.try_fetch_update(|_| None).unwrap_err();
+assert_eq!((rejected.revision, rejected.batch_limit), (2, 5));
+
+let prior = config.fetch_update(|current| Arc::new(Config {
+    revision: current.revision + 1,
+    batch_limit: current.batch_limit,
+}));
+assert_eq!(prior.revision, 2);
+let owned = config.load_guard().into_arc();
+assert_eq!(owned.revision, 3);
+
+config.store(Arc::new(Config { revision: 4, batch_limit: 6 }));
+let replaced = config.swap(Arc::new(Config { revision: 5, batch_limit: 7 }));
+assert_eq!(replaced.revision, 4);
+```
+
+引用闭包同样可能重跑。每次尝试应基于传入的快照构造候选，发布后才记录审计、发送通知。长期保存 `Arc` 或 guard 都会延长相应快照的存活时间。每次请求读取整份快照时，只要持有该快照，各字段就属于同一份配置。
+
+## 更新浮点指标
+
+`Atomic<f32>` 和 `Atomic<f64>` 都支持 `fetch_add`、`fetch_sub` 返回旧值，以及 `add_and_get`、`sub_and_get` 返回成功提交的新值。乘除、缩放或上下界规则可用闭包表达。浮点算术在竞争下会重新计算，累加顺序会影响舍入。需要可复现的聚合时，由应用规定计算顺序。
+
+比较交换匹配完整的 IEEE-754 位模式。`0.0` 和 `-0.0` 不匹配，NaN 也只有位模式相同才匹配。应用可用 `compare_exchange` 的 `Result` 判断是否写入。检查数值范围时用 `try_update_and_get` 检验候选的 `is_finite()`，拒绝值来自当轮读到的浮点数。
+
+```rust
+use qubit_atomic::Atomic;
+
+let metric = Atomic::new(-0.0_f64);
+assert_eq!(metric.compare_exchange(0.0, 1.0).unwrap_err().to_bits(), (-0.0_f64).to_bits());
+assert_eq!(metric.fetch_add(4.0).to_bits(), (-0.0_f64).to_bits());
+assert_eq!(metric.sub_and_get(1.0), 3.0);
+assert_eq!(metric.try_update_and_get(|current| {
+    let candidate = current * f64::INFINITY;
+    candidate.is_finite().then_some(candidate)
+}), Err(3.0));
+```
+
+## 静态初始化和平台相关用法
+
+`atomic::primitive` 中的类型名是 `Atomic<T>` 的别名。运行时用 `new`，在 `static` 中使用具体类型的 `const_new`。以下指标采用饱和加法，达到上限后读数停在上限。
+
+```rust
+use qubit_atomic::Atomic;
+use qubit_atomic::atomic::primitive::AtomicU64;
+
+static REQUESTS: AtomicU64 = AtomicU64::const_new(0);
+
+fn record_request(total: &Atomic<u64>) {
+    total.relaxed().fetch_saturating_add(1);
+}
+
+fn main() {
+    record_request(&REQUESTS);
+    assert_eq!(REQUESTS.load_relaxed(), 1);
+}
+```
+
+### 与标准库原子接口互操作
+
+某些接口接收 `&std::sync::atomic::AtomicU64` 一类的引用。对具有标准后端的标量，`as_std_atomic()` 借用同一份存储。浮点的 `as_std_bits()` 借用整数位存储，`f32` 对应 `AtomicU32`，`f64` 对应 `AtomicU64`。直接访问后端时，要让所选内存序与包装层调用遵循同一同步协议。对浮点位存储，先用 `to_bits()` / `from_bits()` 在数值和位模式之间转换。整数位上的算术操作会直接改变位模式。
+
+```rust
+use qubit_atomic::Atomic;
+use std::sync::atomic::Ordering;
+
+let total = Atomic::new(0_u64);
+total.as_std_atomic().store(12, Ordering::Relaxed);
+assert_eq!(total.load_relaxed(), 12);
+
+let coefficient = Atomic::new(1.25_f32);
+let bits = coefficient.as_std_bits().load(Ordering::Relaxed);
+assert_eq!(f32::from_bits(bits), 1.25);
+```
+
+## 诊断失败与判断是否重试
+
+先区分观察值、业务错误和 panic。比较交换返回 `Err(observed)` 时，可用该观察值重新计算；弱 CAS 还允许虚假失败。有界更新或数值检查返回 `Err(observed)` 时，先核对观察值、增量和阈值，单纯重试相同参数可能继续失败。使用 `try_update_with` 时，应用定义错误类型，可一并返回拒绝原因和观察数据，例如发号器的 `Unavailable { next }`。
+
+如果调用 panics，检查是计数越界、闭包本身失败，还是引用载荷或临时结果的析构失败。计数越界和闭包自身 panic 都表示相关尝试未提交。引用发布之后释放旧快照时仍可能 panic。需要重试外部业务操作时，应基于业务的幂等或恢复协议判断，原子操作的结果只覆盖其单个容器。
+
+## 适用范围与性能
+
+标量、计数器和引用容器各自只协调一个存储位置。多个原子字段即使都使用 `SeqCst`，连续读取也可能看到不同时间点的状态。需要整体一致性的服务字段适合使用快照或锁。等待唤醒、资源凭证和跨进程的持久状态需要应用提供对应机制。
+
+目标平台须支持 8、16、32、64 位和指针宽度的原子操作。128 位整数由 `portable-atomic` 提供，缺少原生支持时回退实现可能使用锁，这两种整数没有标准库借用访问器。引用更新还涉及分配、引用计数、竞争重试和回收。评估热点时，在实际目标和竞争强度下测量，尤其要覆盖浮点算术、检查式更新和快照替换。
 
 ## 按现象排查
 
-- **整数字面量或 `Atomic::new(0)` 无法推断类型：** 给变量加类型，或写成 `Atomic::<u64>::new(0)`。
-- **静态初始化无法编译：** 使用 `atomic::primitive` 对应的具体类型及其 `const_new`。
-- **有序视图没有某个方法：** 核对该方法是否属于视图支持的操作集合；视图有意比完整类型 API 更窄。
-- **检查式计数器 panic：** 确认是普通操作溢出还是下溢；输入决定边界时改用 try 方法并处理 `Err`。避免在 `Drop` 中触发潜在 panic。
-- **引用 compare-exchange 失败：** 检查分配身份及返回的实际 `Arc`；字段值相同不代表指针身份相同。
-- **批量更新被拒绝：** 状态未改变。根据错误重新计算批量或报告耗尽，不要以为已经分配一部分。
-- **闭包副作用发生多次：** 闭包位于可重试 CAS loop 中。把副作用移到成功返回之后，并使用返回的提交结果。
+| 现象 | 排查方式 |
+| --- | --- |
+| 分配或计数更新被拒绝 | 从结果取观察值，核对批量、整数边界和传入的阈值。按业务决定缩小批量、等待或报错 |
+| 读到的计数和成功返回值不同 | 返回值属于本次提交。后续读取可能观察到其他线程的更新 |
+| 更新闭包执行多次 | 竞争下会重新计算候选。把日志、发送和持久化移到成功分支 |
+| 配置字段相同但比较交换失败 | 检查是否为同一个 `Arc` 分配。用失败返回的快照重新计算 |
+| 视图找不到 `load` 或 `store` | `rmw` 视图提供读改写操作。到原容器上调用相应读写方法 |
+| 静态构造无法解析 | 使用具体别名，或写成 `Atomic::<u64>::const_new(0)` |
 
 ## 延伸阅读
 
-- [中文 README](../README.zh_CN.md) · [English user guide](user_guide.md)
+- [中文 README](../README.zh_CN.md)
 - [API 文档](https://docs.rs/qubit-atomic)
-- 可运行示例：[`counter.rs`](../examples/counter.rs)、[`boolean_flag.rs`](../examples/boolean_flag.rs)、[`reference.rs`](../examples/reference.rs)
