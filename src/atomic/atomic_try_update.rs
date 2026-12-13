@@ -25,6 +25,46 @@ use std::sync::atomic::Ordering;
 use portable_atomic::AtomicI128;
 use portable_atomic::AtomicU128;
 
+#[cfg(test)]
+use std::cell::Cell;
+#[cfg(test)]
+use std::cell::RefCell;
+
+#[cfg(test)]
+thread_local! {
+    static OBSERVATION_ENABLED: Cell<bool> = const { Cell::new(false) };
+    static OBSERVATIONS: RefCell<Vec<(Ordering, Ordering, bool)>> = const { RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+fn enable_observation() -> bool {
+    OBSERVATIONS.with(|observations| observations.borrow_mut().clear());
+    OBSERVATION_ENABLED.with(|enabled| enabled.replace(true))
+}
+
+#[cfg(test)]
+fn disable_observation(was_enabled: bool) {
+    OBSERVATION_ENABLED.with(|enabled| enabled.set(was_enabled));
+}
+
+#[cfg(test)]
+fn take_observations() -> Vec<(Ordering, Ordering, bool)> {
+    OBSERVATIONS.with(|observations| std::mem::take(&mut *observations.borrow_mut()))
+}
+
+#[cfg(test)]
+fn record_observation(set_order: Ordering, fetch_order: Ordering, committed: bool) {
+    OBSERVATION_ENABLED.with(|enabled| {
+        if enabled.get() {
+            OBSERVATIONS.with(|observations| {
+                observations
+                    .borrow_mut()
+                    .push((set_order, fetch_order, committed));
+            });
+        }
+    });
+}
+
 /// Runs an ordered conditional update on a primitive integer backend.
 ///
 /// Standard-library atomics delegate to their stable `try_update` method.
@@ -77,7 +117,10 @@ macro_rules! impl_std_atomic_try_update {
                 where
                     F: FnMut($value) -> Option<$value>,
                 {
-                    self.try_update(set_order, fetch_order, f)
+                    let result = self.try_update(set_order, fetch_order, f);
+                    #[cfg(test)]
+                    record_observation(set_order, fetch_order, result.is_ok());
+                    result
                 }
             }
         )+
@@ -119,3 +162,82 @@ macro_rules! impl_portable_atomic_try_update {
 }
 
 impl_portable_atomic_try_update!(AtomicI128 => i128, AtomicU128 => u128);
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::Ordering;
+
+    use super::disable_observation;
+    use super::enable_observation;
+    use super::take_observations;
+    use crate::Atomic;
+    use crate::AtomicCount;
+
+    struct ObservationGuard(Option<bool>);
+
+    impl ObservationGuard {
+        fn enable() -> Self {
+            Self(Some(enable_observation()))
+        }
+
+        fn disable(&mut self) {
+            if let Some(was_enabled) = self.0.take() {
+                disable_observation(was_enabled);
+            }
+        }
+    }
+
+    impl Drop for ObservationGuard {
+        fn drop(&mut self) {
+            self.disable();
+        }
+    }
+
+    #[test]
+    fn test_count_try_dec_delegates_with_acq_rel_acquire_and_commits() {
+        let mut observation = ObservationGuard::enable();
+        let count = AtomicCount::new(1);
+
+        assert_eq!(count.try_dec(), Ok(0));
+        assert_eq!(count.load(), 0);
+        assert_eq!(
+            take_observations(),
+            vec![(Ordering::AcqRel, Ordering::Acquire, true)]
+        );
+
+        observation.disable();
+    }
+
+    #[test]
+    fn test_zero_count_try_dec_does_not_successfully_commit() {
+        let mut observation = ObservationGuard::enable();
+        let count = AtomicCount::new(0);
+
+        assert_eq!(count.try_dec(), Err(0));
+        assert_eq!(count.load(), 0);
+        assert_eq!(
+            take_observations(),
+            vec![(Ordering::AcqRel, Ordering::Acquire, false)]
+        );
+
+        observation.disable();
+    }
+
+    #[test]
+    fn test_update_with_identity_delegates_once_and_commits() {
+        let mut observation = ObservationGuard::enable();
+        let atomic = Atomic::<u64>::new(7);
+
+        assert_eq!(
+            atomic.try_update_with(|value| Ok::<_, ()>((value, value))),
+            Ok(7)
+        );
+        assert_eq!(atomic.load(), 7);
+        assert_eq!(
+            take_observations(),
+            vec![(Ordering::AcqRel, Ordering::Acquire, true)]
+        );
+
+        observation.disable();
+    }
+}
