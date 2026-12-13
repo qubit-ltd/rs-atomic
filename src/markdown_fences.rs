@@ -85,7 +85,7 @@ struct Fence {
 }
 
 fn parse_opening_fence(line: &str) -> Option<Fence> {
-    let line = line.trim_start();
+    let line = &line[fence_line_start(line)?..];
     let symbol = line.chars().next()?;
     if !matches!(symbol, '`' | '~') {
         return None;
@@ -122,9 +122,28 @@ fn parse_opening_fence(line: &str) -> Option<Fence> {
 }
 
 fn is_closing_fence(line: &str, open: &Fence) -> bool {
-    let line = line.trim_start();
+    let Some(line_start) = fence_line_start(line) else {
+        return false;
+    };
+    let line = &line[line_start..];
     let length = line.chars().take_while(|ch| *ch == open.symbol).count();
     length >= open.length && line[open.symbol.len_utf8() * length..].trim().is_empty()
+}
+
+/// Returns the byte offset of a fence marker indented by at most three columns.
+fn fence_line_start(line: &str) -> Option<usize> {
+    let mut columns = 0;
+    for (offset, ch) in line.char_indices() {
+        match ch {
+            ' ' => columns += 1,
+            '\t' => columns = (columns / 4 + 1) * 4,
+            _ => return (columns <= 3).then_some(offset),
+        }
+        if columns > 3 {
+            return None;
+        }
+    }
+    Some(line.len())
 }
 
 #[cfg(test)]
@@ -205,5 +224,82 @@ mod tests {
 
         assert!(rendered.contains("```rust,allow_fail\nassert!(true);\n```"));
         assert!(rendered.contains("```rust,test_harness\nassert!(true);\n```"));
+    }
+
+    #[test]
+    fn test_four_space_pseudo_fence_does_not_hide_following_rust_block() {
+        let markdown = [
+            "    ```rust",
+            "    ignored();",
+            "    ```",
+            "```rust,no_run",
+            "let kept = true;",
+            "```",
+        ];
+
+        assert_eq!(
+            extract_rust_snippets(&markdown.join("\n")),
+            [RustSnippet {
+                source: "let kept = true;".to_owned(),
+                attributes: vec!["no_run".to_owned()],
+            }]
+        );
+    }
+
+    #[test]
+    fn test_four_space_backtick_line_in_raw_string_does_not_close_fence() {
+        let markdown = [
+            "```rust,no_run",
+            "let text = r#\"",
+            "    ```",
+            "\"#;",
+            "```",
+            "```rust,allow_fail",
+            "let kept = 2;",
+            "```",
+        ];
+
+        assert_eq!(
+            extract_rust_snippets(&markdown.join("\n")),
+            [
+                RustSnippet {
+                    source: "let text = r#\"\n    ```\n\"#;".to_owned(),
+                    attributes: vec!["no_run".to_owned()],
+                },
+                RustSnippet {
+                    source: "let kept = 2;".to_owned(),
+                    attributes: vec!["allow_fail".to_owned()],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn test_three_column_indent_is_valid_and_tab_indent_is_rejected() {
+        let markdown = [
+            "   ```rs,should_panic",
+            "panic!();",
+            "   ```",
+            "\t```rust",
+            "ignored();",
+            "\t```",
+            "```rust,test_harness",
+            "assert!(true);",
+            "```",
+        ];
+
+        assert_eq!(
+            extract_rust_snippets(&markdown.join("\n")),
+            [
+                RustSnippet {
+                    source: "panic!();".to_owned(),
+                    attributes: vec!["should_panic".to_owned()],
+                },
+                RustSnippet {
+                    source: "assert!(true);".to_owned(),
+                    attributes: vec!["test_harness".to_owned()],
+                },
+            ]
+        );
     }
 }

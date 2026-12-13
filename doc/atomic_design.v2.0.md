@@ -219,3 +219,8 @@ The test suite should cover:
 Markdown example tests should compile README snippets against the local crate
 through a path dependency. This catches documentation drift without turning the
 design document into another API source of truth.
+
+`build.rs` uses the Markdown fence extractor to generate content in `OUT_DIR`,
+and `src/lib.rs` includes that generated content in the root library doctest.
+Fence labels and Rustdoc `ignore` attributes are enabled. Top-level indentation
+and boundary fixtures protect fence recognition behavior.

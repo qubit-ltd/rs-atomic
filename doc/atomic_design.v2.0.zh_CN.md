@@ -179,3 +179,7 @@ container，并用 `ArcSwap::load_full()` 按后端默认策略取得的快照�
 
 Markdown 示例测试应从 README 抽取 Rust code fence，生成临时 crate，并通过本地 path
 dependency 编译当前 crate。这样可以防止文档漂移，而不把设计文档变成另一个 API 真相源。
+
+`build.rs` 使用 Markdown 围栏提取器生成 `OUT_DIR` 中的内容，`src/lib.rs` 将其包含在
+根库 doctest 中。围栏标签和 Rustdoc `ignore` 属性均已启用。顶层缩进及边界夹具用于保护
+围栏识别行为。
