@@ -47,9 +47,9 @@ use arc_swap::Guard;
 /// either destructor may panic and stop the retry. If a callback publishes a
 /// value through another operation and then rejects the current iteration, that
 /// iteration skips CAS and normally returns `None`; releasing its last snapshot
-/// before return may run a panicking destructor. Earlier published writes remain
-/// effective. Returned `Arc`s and guards keep snapshots alive for their ownership
-/// or guard lifetime.
+/// before return may run a panicking destructor. Earlier published writes
+/// remain effective. Returned `Arc`s and guards keep snapshots alive for their
+/// ownership or guard lifetime.
 ///
 /// # Implementation Details
 ///

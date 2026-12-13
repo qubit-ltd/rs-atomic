@@ -255,19 +255,12 @@ fn test_concurrent_add() {
 
     let mut returned_values = handles
         .into_iter()
-        .flat_map(|handle| {
-            handle
-                .join()
-                .expect("signed counter add thread should not panic")
-        })
+        .flat_map(|handle| handle.join().expect("signed counter add thread should not panic"))
         .collect::<Vec<_>>();
     returned_values.sort_unstable();
 
     let total_operations = THREAD_COUNT * ITERATIONS;
-    assert_eq!(
-        returned_values,
-        (1..=total_operations as isize).collect::<Vec<_>>()
-    );
+    assert_eq!(returned_values, (1..=total_operations as isize).collect::<Vec<_>>());
     assert_eq!(counter.get(), total_operations as isize);
 }
 
