@@ -158,16 +158,13 @@ run_row() {
     [[ $actual_sha == "$expected_sha" ]] || fail "commit SHA changed since preflight: expected $expected_sha, got $actual_sha"
     [[ $actual_lock == "$expected_lock" ]] || fail "Cargo.lock changed since preflight: expected $expected_lock, got $actual_lock"
 
-    local -a args flags
+    local -a flags
     flags=()
     if [[ -n $row_flags ]]; then
         readarray -t flags <<<"$row_flags"
     fi
-    args=(--locked --workspace)
-    args+=("${flags[@]}")
-
     set +e
-    metadata_output=$(CARGO_TERM_COLOR=never LC_ALL=C cargo "+$toolchain" metadata --locked --format-version 1 "${args[@]}")
+    metadata_output=$(CARGO_TERM_COLOR=never LC_ALL=C cargo "+$toolchain" metadata --locked --format-version 1 "${flags[@]}")
     metadata_status=$?
     set -e
     if [[ $metadata_status -ne 0 ]]; then
