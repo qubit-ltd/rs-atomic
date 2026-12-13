@@ -2,10 +2,11 @@
 name = "qubit-atomic-loom"
 version = "0.0.0"
 edition = "2024"
+rust-version = "1.100.1"
 publish = false
 
 [dependencies]
-qubit-atomic = { path = "../", version = "^0.18" }
+qubit-atomic = { path = "../", version = "^0.19" }
 
 [dev-dependencies]
 loom = "^0.7"

@@ -14,4 +14,7 @@
 use std::sync::atomic::AtomicI16 as StdAtomicI16;
 use std::sync::atomic::Ordering;
 
-impl_atomic_number!(AtomicI16, StdAtomicI16, i16, "16-bit signed integer");
+impl_atomic_number!(AtomicI16Backend, StdAtomicI16, i16, "16-bit signed integer");
+
+/// Alias for [`crate::Atomic<i16>`].
+pub type AtomicI16 = crate::Atomic<i16>;

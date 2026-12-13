@@ -14,4 +14,7 @@
 use std::sync::atomic::AtomicI8 as StdAtomicI8;
 use std::sync::atomic::Ordering;
 
-impl_atomic_number!(AtomicI8, StdAtomicI8, i8, "8-bit signed integer");
+impl_atomic_number!(AtomicI8Backend, StdAtomicI8, i8, "8-bit signed integer");
+
+/// Alias for [`crate::Atomic<i8>`].
+pub type AtomicI8 = crate::Atomic<i8>;

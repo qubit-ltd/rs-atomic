@@ -44,15 +44,15 @@ fn test_atomic_integer_value_u16_min_max() {
 fn test_atomic_integer_value_accumulate_and_bitwise() {
     let atomic = Atomic::<i32>::new(0);
 
-    let old = atomic.fetch_accumulate(5, |a, b| a + b);
+    let old = atomic.fetch_update(|a| a + 5);
     assert_eq!(old, 0);
     assert_eq!(atomic.load(), 5);
 
-    let old = atomic.fetch_accumulate(10, |a, b| a * b);
+    let old = atomic.fetch_update(|a| a * 10);
     assert_eq!(old, 5);
     assert_eq!(atomic.load(), 50);
 
-    let new = atomic.accumulate_and_get(2, |a, b| a + b);
+    let new = atomic.update_and_get(|a| a + 2);
     assert_eq!(new, 52);
     assert_eq!(atomic.load(), 52);
 

@@ -16,7 +16,31 @@ use loom::sync::atomic::AtomicUsize as LoomAtomicUsize;
 use loom::sync::atomic::Ordering as LoomOrdering;
 use loom::thread::spawn as loom_spawn;
 
-use crate::atomic::atomic_count::try_update_atomic_count_with_ordering;
+use crate::RmwOrder;
+
+// Model the native backend retry loop with Loom atomics and the production
+// ordering policy.
+fn try_update_atomic_count_with_ordering<T, L, C, F>(
+    mut load: L,
+    mut compare_exchange_weak: C,
+    mut update: F,
+) -> Option<T>
+where
+    T: Copy,
+    L: FnMut(Ordering) -> T,
+    C: FnMut(T, T, Ordering, Ordering) -> Result<T, T>,
+    F: FnMut(T) -> Option<T>,
+{
+    let (success, failure) = RmwOrder::AcqRel.pair();
+    let mut current = load(failure);
+    loop {
+        let next = update(current)?;
+        match compare_exchange_weak(current, next, success, failure) {
+            Ok(_) => return Some(next),
+            Err(actual) => current = actual,
+        }
+    }
+}
 
 struct CountPublicationState<T> {
     counter: T,

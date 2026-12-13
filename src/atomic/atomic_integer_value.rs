@@ -13,9 +13,6 @@
 
 use std::sync::atomic::Ordering;
 
-use portable_atomic::AtomicI128;
-use portable_atomic::AtomicU128;
-
 use super::atomic_i8;
 use super::atomic_i16;
 use super::atomic_i32;
@@ -42,7 +39,8 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
     ///
     /// # Returns
     ///
@@ -54,8 +52,9 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `ordering` - The memory ordering used by the atomic read-modify-write
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `ordering` - The memory ordering applied to this backend operation.
     ///   operation.
     ///
     /// # Returns
@@ -67,7 +66,8 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
     ///
     /// # Returns
     ///
@@ -79,8 +79,9 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `ordering` - The memory ordering used by the atomic read-modify-write
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `ordering` - The memory ordering applied to this backend operation.
     ///   operation.
     ///
     /// # Returns
@@ -93,9 +94,10 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `value` - The delta to add.
-    /// * `ordering` - The memory ordering used by the atomic read-modify-write
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `value` - The candidate value supplied to the atomic operation.
+    /// * `ordering` - The memory ordering applied to this backend operation.
     ///   operation.
     ///
     /// # Returns
@@ -108,9 +110,10 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `value` - The delta to subtract.
-    /// * `ordering` - The memory ordering used by the atomic read-modify-write
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `value` - The candidate value supplied to the atomic operation.
+    /// * `ordering` - The memory ordering applied to this backend operation.
     ///   operation.
     ///
     /// # Returns
@@ -122,8 +125,10 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `value` - The mask to AND with the current value.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `value` - The boolean operand combined with the observed value using
+    ///   AND.
     ///
     /// # Returns
     ///
@@ -134,8 +139,10 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `value` - The mask to OR with the current value.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `value` - The boolean operand combined with the observed value using
+    ///   OR.
     ///
     /// # Returns
     ///
@@ -146,8 +153,10 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `value` - The mask to XOR with the current value.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `value` - The boolean operand combined with the observed value using
+    ///   XOR.
     ///
     /// # Returns
     ///
@@ -158,7 +167,8 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
     ///
     /// # Returns
     ///
@@ -174,9 +184,11 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `value` - The right-hand input passed to the accumulator.
-    /// * `f` - A function that combines the current value and `value`.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `value` - The candidate value supplied to the atomic operation.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange.
     ///
     /// # Returns
     ///
@@ -197,9 +209,11 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `value` - The right-hand input passed to the accumulator.
-    /// * `f` - A function that combines the current value and `value`.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `value` - The candidate value supplied to the atomic operation.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange.
     ///
     /// # Returns
     ///
@@ -215,8 +229,10 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `value` - The value to compare with the current value.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `value` - The comparison operand; the greater of it and the observed
+    ///   value is committed.
     ///
     /// # Returns
     ///
@@ -227,8 +243,10 @@ pub trait AtomicIntegerValue: AtomicValue {
     ///
     /// # Parameters
     ///
-    /// * `primitive` - The primitive wrapper to update.
-    /// * `value` - The value to compare with the current value.
+    /// * `primitive` - The backend storage whose current value is read and
+    ///   conditionally updated.
+    /// * `value` - The comparison operand; the lesser of it and the observed
+    ///   value is committed.
     ///
     /// # Returns
     ///
@@ -236,15 +254,15 @@ pub trait AtomicIntegerValue: AtomicValue {
     fn fetch_min(primitive: &Self::Primitive, value: Self) -> Self;
 }
 
-impl_atomic_integer_value!(u8, atomic_u8::AtomicU8, std::sync::atomic::AtomicU8);
-impl_atomic_integer_value!(i8, atomic_i8::AtomicI8, std::sync::atomic::AtomicI8);
-impl_atomic_integer_value!(u16, atomic_u16::AtomicU16, std::sync::atomic::AtomicU16);
-impl_atomic_integer_value!(i16, atomic_i16::AtomicI16, std::sync::atomic::AtomicI16);
-impl_atomic_integer_value!(u32, atomic_u32::AtomicU32, std::sync::atomic::AtomicU32);
-impl_atomic_integer_value!(i32, atomic_i32::AtomicI32, std::sync::atomic::AtomicI32);
-impl_atomic_integer_value!(u64, atomic_u64::AtomicU64, std::sync::atomic::AtomicU64);
-impl_atomic_integer_value!(i64, atomic_i64::AtomicI64, std::sync::atomic::AtomicI64);
-impl_atomic_integer_value!(u128, atomic_u128::AtomicU128, AtomicU128);
-impl_atomic_integer_value!(i128, atomic_i128::AtomicI128, AtomicI128);
-impl_atomic_integer_value!(usize, atomic_usize::AtomicUsize, std::sync::atomic::AtomicUsize);
-impl_atomic_integer_value!(isize, atomic_isize::AtomicIsize, std::sync::atomic::AtomicIsize);
+impl_atomic_integer_value!(u8, atomic_u8::AtomicU8Backend);
+impl_atomic_integer_value!(i8, atomic_i8::AtomicI8Backend);
+impl_atomic_integer_value!(u16, atomic_u16::AtomicU16Backend);
+impl_atomic_integer_value!(i16, atomic_i16::AtomicI16Backend);
+impl_atomic_integer_value!(u32, atomic_u32::AtomicU32Backend);
+impl_atomic_integer_value!(i32, atomic_i32::AtomicI32Backend);
+impl_atomic_integer_value!(u64, atomic_u64::AtomicU64Backend);
+impl_atomic_integer_value!(i64, atomic_i64::AtomicI64Backend);
+impl_atomic_integer_value!(u128, atomic_u128::AtomicU128Backend);
+impl_atomic_integer_value!(i128, atomic_i128::AtomicI128Backend);
+impl_atomic_integer_value!(usize, atomic_usize::AtomicUsizeBackend);
+impl_atomic_integer_value!(isize, atomic_isize::AtomicIsizeBackend);

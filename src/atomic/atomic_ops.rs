@@ -21,6 +21,78 @@ pub trait AtomicOps {
     /// The value type stored in the atomic.
     type Value;
 
+    ///
+    /// Loads using an explicit ordering.
+    /// # Parameters
+    ///
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    fn load_with_ordering(&self, ordering: std::sync::atomic::Ordering) -> Self::Value;
+
+    ///
+    /// Stores using an explicit ordering.
+    /// # Parameters
+    ///
+    /// * `value` - The value to publish into the atomic.
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    fn store_with_ordering(&self, value: Self::Value, ordering: std::sync::atomic::Ordering);
+
+    ///
+    /// Swaps using an explicit ordering.
+    /// # Parameters
+    ///
+    /// * `value` - The candidate value supplied to the atomic operation.
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    fn swap_with_ordering(&self, value: Self::Value, ordering: std::sync::atomic::Ordering) -> Self::Value;
+
+    /// Performs a strong compare exchange using explicit orderings.
+    ///
+    /// The operation installs `new` only when the observed value equals
+    /// `current`. It returns the previous value on success and the observed
+    /// value on failure; unlike a weak compare exchange, it does not fail
+    /// spuriously. `failure` must be valid for a load and no stronger than
+    /// `success`.
+    ///
+    /// # Parameters
+    ///
+    /// * `current` - The value that must be observed for the exchange to
+    ///   succeed.
+    /// * `new` - The value to install when `current` matches.
+    /// * `success` - The ordering used when the exchange succeeds.
+    /// * `failure` - The ordering used when the exchange fails.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(previous)` on success or `Err(observed)` when the value did not
+    /// match.
+    fn compare_exchange_with_ordering(
+        &self,
+        current: Self::Value,
+        new: Self::Value,
+        success: std::sync::atomic::Ordering,
+        failure: std::sync::atomic::Ordering,
+    ) -> Result<Self::Value, Self::Value>;
+
+    /// Performs a weak compare-exchange using explicit success and failure
+    /// orderings.
+    fn compare_exchange_weak_with_ordering(
+        &self,
+        current: Self::Value,
+        new: Self::Value,
+        success: std::sync::atomic::Ordering,
+        failure: std::sync::atomic::Ordering,
+    ) -> Result<Self::Value, Self::Value>;
+
+    /// Runs the backend conditional update with explicit success and failure
+    /// orderings.
+    fn try_update_with_ordering<F>(
+        &self,
+        success: std::sync::atomic::Ordering,
+        failure: std::sync::atomic::Ordering,
+        f: F,
+    ) -> Result<Self::Value, Self::Value>
+    where
+        F: FnMut(Self::Value) -> Option<Self::Value>;
+
     /// Loads the current value.
     ///
     /// Uses `Acquire` ordering by default.
@@ -37,7 +109,7 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `value` - The new value to store.
+    /// * `value` - The value to publish into the atomic.
     fn store(&self, value: Self::Value);
 
     /// Swaps the current value with a new value, returning the old
@@ -47,7 +119,7 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `value` - The new value to swap in.
+    /// * `value` - The candidate value to install atomically.
     ///
     /// # Returns
     ///
@@ -66,8 +138,9 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected current value.
-    /// * `new` - The new value to set if current matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -89,8 +162,9 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected current value.
-    /// * `new` - The new value to set if current matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -119,8 +193,9 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected current value.
-    /// * `new` - The new value to set if current matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -141,8 +216,9 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected current value.
-    /// * `new` - The new value to set if current matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -161,8 +237,8 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current value and returns the new
-    ///   value.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange. value.
     ///
     /// # Returns
     ///
@@ -185,8 +261,8 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current value and returns the new
-    ///   value.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange. value.
     ///
     /// # Returns
     ///
@@ -210,8 +286,9 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current value and returns either the
-    ///   new value, or `None` to leave the atomic unchanged.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value. new value, or `None` to leave the
+    ///   atomic unchanged.
     ///
     /// # Returns
     ///
@@ -235,8 +312,9 @@ pub trait AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that takes the current value and returns either the
-    ///   new value, or `None` to leave the atomic unchanged.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value. new value, or `None` to leave the
+    ///   atomic unchanged.
     ///
     /// # Returns
     ///

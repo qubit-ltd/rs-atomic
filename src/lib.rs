@@ -20,8 +20,8 @@
 //! - **Safety**: Guarantees memory safety and thread safety
 //! - **Performance**: Thin primitive forwarding, with inherent costs retained
 //!   for CAS loops, checked counters, and reference operations
-//! - **Flexibility**: Exposes ordered integer RMW helpers and `inner()` for
-//!   advanced users
+//! - **Flexibility**: Provides ordered read-modify-write views for advanced
+//!   users
 //!
 //! ## Features
 //!
@@ -31,8 +31,8 @@
 //!   initialization use cases
 //! - Counter atomic types: `AtomicCount`, `AtomicSignedCount`
 //! - Reference atomic type: `AtomicRef<T>`
-//! - Shared-owner wrappers: `ArcAtomic<T>`, `ArcAtomicRef<T>`,
-//!   `ArcAtomicCount`, and `ArcAtomicSignedCount`
+//! - Shared ownership through standard `Arc` handles around atomic values and
+//!   references
 //!
 //! ## Example
 //!
@@ -43,12 +43,12 @@
 //! use qubit_atomic::Atomic;
 //!
 //! // Basic usage
-//! let counter = Atomic::new(0);
+//! let counter = Atomic::<u64>::new(0);
 //! counter.fetch_inc();
 //! assert_eq!(counter.load(), 1);
 //!
 //! // Concurrent usage
-//! let counter = Arc::new(Atomic::new(0));
+//! let counter = Arc::new(Atomic::<u64>::new(0));
 //! let mut handles = vec![];
 //!
 //! for _ in 0..10 {
@@ -75,14 +75,18 @@
 pub mod atomic;
 
 // Re-export the public atomic API.
-pub use atomic::ArcAtomic;
-pub use atomic::ArcAtomicCount;
-pub use atomic::ArcAtomicRef;
-pub use atomic::ArcAtomicSignedCount;
 pub use atomic::Atomic;
 pub use atomic::AtomicCount;
+pub use atomic::AtomicFloat;
+pub use atomic::AtomicInteger;
+pub use atomic::AtomicNumber;
 pub use atomic::AtomicRef;
 pub use atomic::AtomicSignedCount;
+pub use atomic::AtomicUnsignedInteger;
+pub use atomic::AtomicValue;
+pub use atomic::Rmw;
+pub use atomic::RmwOrder;
+pub use atomic::SnapshotGuard;
 
 #[cfg(test)]
 mod tests;
@@ -101,3 +105,11 @@ mod readme_zh_cn {}
 #[cfg(doctest)]
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/readme_doctest_boundaries.md"))]
 mod readme_doctest_boundaries {}
+
+#[cfg(doctest)]
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/guide_en.md"))]
+mod guide_en {}
+
+#[cfg(doctest)]
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/guide_zh_cn.md"))]
+mod guide_zh_cn {}

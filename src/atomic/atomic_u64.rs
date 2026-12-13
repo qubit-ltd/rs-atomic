@@ -14,4 +14,7 @@
 use std::sync::atomic::AtomicU64 as StdAtomicU64;
 use std::sync::atomic::Ordering;
 
-impl_atomic_number!(AtomicU64, StdAtomicU64, u64, "64-bit unsigned integer");
+impl_atomic_number!(AtomicU64Backend, StdAtomicU64, u64, "64-bit unsigned integer");
+
+/// Alias for [`crate::Atomic<u64>`].
+pub type AtomicU64 = crate::Atomic<u64>;

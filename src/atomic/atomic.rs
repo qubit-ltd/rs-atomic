@@ -10,8 +10,12 @@
 //!
 //! Provides the public [`Atomic<T>`] wrapper for supported primitive values.
 
+use std::sync::atomic::Ordering;
+
 use super::atomic_ops::AtomicOps;
 use super::atomic_value::AtomicValue;
+use super::rmw::Rmw;
+use super::rmw_order::RmwOrder;
 
 // Provides arithmetic methods for supported numeric values.
 mod number_ops;
@@ -19,15 +23,18 @@ mod number_ops;
 mod integer_ops;
 // Provides logical methods for boolean values.
 mod bool_ops;
+// Implements bitwise methods for integer values.
+mod bit_ops;
+// Implements conditional scalar update methods.
+mod update;
 // Implements standard traits for the atomic wrapper.
 mod trait_impls;
 
 /// A high-level atomic wrapper for supported primitive value types.
 ///
 /// This type is the main entry point for primitive atomic values. It hides
-/// explicit memory-ordering parameters behind crate-defined defaults while
-/// still exposing the raw backend through [`inner`](Self::inner) for advanced
-/// use cases.
+/// explicit memory-ordering parameters behind crate-defined defaults. It also
+/// provides ordered RMW views for protocols that need to choose memory order.
 ///
 /// # Type Parameters
 ///
@@ -40,10 +47,6 @@ mod trait_impls;
 /// - `u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`, `u128`, `i128`
 /// - `usize`, `isize`
 /// - `f32`, `f64`
-///
-/// This source requires 8-, 16-, 32-, and 64-bit integer atomics and pointer-
-/// width atomics because these backends are compiled unconditionally. Native
-/// support depends on the target, and the local build checks only its host.
 ///
 /// The `i128` and `u128` specializations use `portable-atomic` internally
 /// because the corresponding standard-library atomic types are not yet stable.
@@ -59,21 +62,20 @@ mod trait_impls;
 /// | Specialization | Additional methods |
 /// | --- | --- |
 /// | `Atomic<bool>` | `fetch_set`, `fetch_clear`, `fetch_not`, `fetch_and`, `fetch_or`, `fetch_xor`, `set_if_false`, `set_if_true` |
-/// | `Atomic<i8>`, `Atomic<i16>`, `Atomic<i32>`, `Atomic<i64>`, `Atomic<i128>`, `Atomic<isize>` | `fetch_add`, `fetch_sub`, `fetch_mul`, `fetch_div`, `fetch_inc`, `fetch_dec`, `fetch_*_with_ordering`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_not`, `fetch_accumulate`, `accumulate_and_get`, `fetch_max`, `fetch_min` |
-/// | `Atomic<u8>`, `Atomic<u16>`, `Atomic<u32>`, `Atomic<u64>`, `Atomic<u128>`, `Atomic<usize>` | `fetch_add`, `fetch_sub`, `fetch_mul`, `fetch_div`, `fetch_inc`, `fetch_dec`, `fetch_*_with_ordering`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_not`, `fetch_accumulate`, `accumulate_and_get`, `fetch_max`, `fetch_min` |
-/// | `Atomic<f32>`, `Atomic<f64>` | `fetch_add`, `fetch_sub`, `fetch_mul`, `fetch_div` |
+/// | `Atomic<i8>`, `Atomic<i16>`, `Atomic<i32>`, `Atomic<i64>`, `Atomic<i128>`, `Atomic<isize>` | `fetch_add`, `fetch_sub`, checked/saturating arithmetic, `fetch_inc`, `fetch_dec`, bitwise operations, `fetch_min`, `fetch_max` |
+/// | `Atomic<u8>`, `Atomic<u16>`, `Atomic<u32>`, `Atomic<u64>`, `Atomic<u128>`, `Atomic<usize>` | `fetch_add`, `fetch_sub`, checked/saturating arithmetic, bounded operations, `fetch_inc`, `fetch_dec`, bitwise operations, `fetch_min`, `fetch_max` |
+/// | `Atomic<f32>`, `Atomic<f64>` | `fetch_add`, `fetch_sub`, conditional updates |
 ///
 /// All supported specializations also provide [`new`](Self::new),
 /// [`load`](Self::load), [`store`](Self::store), [`swap`](Self::swap),
 /// [`compare_set`](Self::compare_set),
 /// [`compare_set_weak`](Self::compare_set_weak),
 /// [`compare_and_exchange`](Self::compare_and_exchange),
-/// [`compare_and_exchange_weak`](Self::compare_and_exchange_weak),
 /// [`fetch_update`](Self::fetch_update),
 /// [`update_and_get`](Self::update_and_get),
-/// [`try_update`](Self::try_update),
+/// [`try_fetch_update`](Self::try_fetch_update),
 /// [`try_update_and_get`](Self::try_update_and_get), and
-/// [`inner`](Self::inner).
+/// [`try_update_with`](Self::try_update_with).
 ///
 /// Integer arithmetic operations intentionally follow Rust atomic integer
 /// semantics and wrap on overflow and underflow. Use [`crate::AtomicCount`] or
@@ -83,19 +85,25 @@ mod trait_impls;
 /// Floating-point compare-and-set/exchange operations compare raw
 /// [`to_bits`](f32::to_bits) representations, not [`PartialEq`]. This means
 /// distinct bit patterns that compare equal, such as `0.0` and `-0.0`, do not
-/// match for strong CAS, and NaN payloads must match exactly. Weak CAS may
-/// fail spuriously even when the bits match; use its `Result` to determine
-/// success. Prefer
+/// match for CAS, and NaN payloads must match exactly. Prefer
 /// [`compare_set`](Self::compare_set) or
 /// [`compare_set_weak`](Self::compare_set_weak) when the caller needs an
 /// explicit success indicator for `f32` or `f64`.
+///
+/// Integer-only operations are unavailable for non-integer values:
+///
+/// ```compile_fail
+/// use qubit_atomic::Atomic;
+/// let value = Atomic::<f32>::new(1.0);
+/// value.fetch_and(1.0);
+/// ```
 ///
 /// # Examples
 ///
 /// ```rust
 /// use qubit_atomic::Atomic;
 ///
-/// let counter = Atomic::new(0);
+/// let counter = Atomic::<u64>::new(0);
 /// counter.fetch_inc();
 /// assert_eq!(counter.load(), 1);
 ///
@@ -140,7 +148,7 @@ where
     T: AtomicValue,
 {
     /// Primitive backend that performs the concrete atomic operations for `T`.
-    primitive: T::Primitive,
+    pub(super) primitive: T::Primitive,
 }
 
 impl<T> Atomic<T>
@@ -180,7 +188,7 @@ where
     /// let b: Atomic<isize> = Atomic::new(0);
     /// assert_eq!(b.load(), 0isize);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn new(value: T) -> Self {
         Self {
@@ -204,10 +212,24 @@ where
     /// let atomic = Atomic::new(7);
     /// assert_eq!(atomic.load(), 7);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn load(&self) -> T {
         AtomicOps::load(&self.primitive)
+    }
+
+    /// Loads the current value with relaxed ordering.
+    #[must_use = "use the returned value"]
+    #[inline]
+    pub fn load_relaxed(&self) -> T {
+        AtomicOps::load_with_ordering(&self.primitive, Ordering::Relaxed)
+    }
+
+    /// Loads the current value with sequentially consistent ordering.
+    #[must_use = "use the returned value"]
+    #[inline]
+    pub fn load_seq_cst(&self) -> T {
+        AtomicOps::load_with_ordering(&self.primitive, Ordering::SeqCst)
     }
 
     /// Stores a new value.
@@ -216,7 +238,7 @@ where
     ///
     /// # Parameters
     ///
-    /// * `value` - The new value to store.
+    /// * `value` - The value to publish into the atomic.
     ///
     /// # Examples
     ///
@@ -230,6 +252,104 @@ where
     #[inline]
     pub fn store(&self, value: T) {
         AtomicOps::store(&self.primitive, value);
+    }
+
+    ///
+    /// Stores a value with relaxed ordering.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to publish into the atomic.
+    #[inline]
+    pub fn store_relaxed(&self, value: T) {
+        AtomicOps::store_with_ordering(&self.primitive, value, Ordering::Relaxed);
+    }
+
+    ///
+    /// Stores a value with sequentially consistent ordering.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to publish into the atomic.
+    #[inline]
+    pub fn store_seq_cst(&self, value: T) {
+        AtomicOps::store_with_ordering(&self.primitive, value, Ordering::SeqCst);
+    }
+
+    ///
+    /// Borrows this atomic with the requested read-modify-write ordering.
+    ///
+    /// # Parameters
+    ///
+    /// * `order` - The selected RmwOrder, which determines success and failure
+    ///   orderings.
+    #[must_use = "use the returned value"]
+    #[inline]
+    pub fn rmw(&self, order: RmwOrder) -> Rmw<'_, T> {
+        Rmw::new(self, order)
+    }
+
+    /// Borrows this atomic with relaxed read-modify-write ordering.
+    #[must_use = "use the returned value"]
+    #[inline]
+    pub fn relaxed(&self) -> Rmw<'_, T> {
+        self.rmw(RmwOrder::Relaxed)
+    }
+
+    /// Borrows this atomic with sequentially consistent RMW ordering.
+    #[must_use = "use the returned value"]
+    #[inline]
+    pub fn seq_cst(&self) -> Rmw<'_, T> {
+        self.rmw(RmwOrder::SeqCst)
+    }
+
+    /// Consumes this atomic and returns its stored value.
+    #[must_use = "use the returned value"]
+    #[inline]
+    pub fn into_inner(self) -> T {
+        self.load()
+    }
+
+    /// Compares and exchanges the value, returning the old value or the
+    /// observed value on failure.
+    ///
+    /// # Parameters
+    ///
+    /// * `expected` - The value that must still be current for the exchange to
+    ///   commit.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
+    ///
+    /// The operation uses AcqRel ordering on success and Acquire ordering on
+    /// failure. `Ok` contains the replaced value; `Err` contains the observed
+    /// value that prevented the exchange.
+    #[inline]
+    pub fn compare_exchange(&self, expected: T, new: T) -> Result<T, T> {
+        let (success, failure) = RmwOrder::AcqRel.pair();
+        AtomicOps::compare_exchange_with_ordering(&self.primitive, expected, new, success, failure)
+    }
+
+    /// Weak compare-exchange can fail spuriously. This backend may provide a
+    /// stronger operation, but callers should use the weak operation's result
+    /// contract.
+    ///
+    /// # Parameters
+    ///
+    /// * `expected` - The value that must still be current for the exchange to
+    ///   commit.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
+    ///
+    /// A weak operation may fail spuriously. Its failure ordering is Acquire.
+    /// # Parameters
+    ///
+    /// * `expected` - The value that must still be current for the exchange to
+    ///   commit.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
+    #[inline]
+    pub fn compare_exchange_weak(&self, expected: T, new: T) -> Result<T, T> {
+        self.rmw(RmwOrder::AcqRel).compare_exchange_weak(expected, new)
     }
 
     /// Swaps the current value with `value`.
@@ -263,7 +383,7 @@ where
     /// assert_eq!(b.swap(200), 100);
     /// assert_eq!(b.load(), 200);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn swap(&self, value: T) -> T {
         AtomicOps::swap(&self.primitive, value)
@@ -341,8 +461,9 @@ where
     }
 
     /// Compares and exchanges the value, returning the value seen before the
-    /// operation; integer and boolean values use value equality, while `f32`
-    /// and `f64` use raw-bit equality.
+    /// operation.
+    ///
+    /// If the return value equals `current`, the exchange succeeded.
     ///
     /// # Parameters
     ///
@@ -351,12 +472,15 @@ where
     ///
     /// # Returns
     ///
-    /// The value observed before the operation completed. For integer and
-    /// boolean values, equality with `current` means success. For
-    /// `Atomic<f32>` and `Atomic<f64>`, success requires the observed raw
-    /// IEEE-754 bits to equal `current.to_bits()`; `+0.0` and `-0.0` therefore
-    /// differ, while NaNs with identical bits match. Use
-    /// [`compare_set`](Self::compare_set) for an explicit `Ok`/`Err` result.
+    /// The value observed before the operation completed. If the returned
+    /// value equals `current`, the exchange succeeded; otherwise it is the
+    /// actual value that prevented the exchange.
+    ///
+    /// For `Atomic<f32>` and `Atomic<f64>`, CAS compares raw IEEE-754 bit
+    /// patterns rather than [`PartialEq`]. A returned floating-point value
+    /// comparing equal to `current` is therefore not always enough to prove
+    /// success; use [`compare_set`](Self::compare_set) for an explicit
+    /// `Ok`/`Err`, or compare [`to_bits`](f32::to_bits) values yourself.
     ///
     /// # Examples
     ///
@@ -368,7 +492,7 @@ where
     /// assert_eq!(atomic.load(), 10);
     /// assert_eq!(atomic.compare_and_exchange(5, 0), 10);
     /// ```
-    #[must_use]
+    #[must_use = "use the returned value"]
     #[inline]
     pub fn compare_and_exchange(&self, current: T, new: T) -> T {
         AtomicOps::compare_exchange(&self.primitive, current, new)
@@ -385,20 +509,19 @@ where
     ///
     /// # Returns
     ///
-    /// `Ok(previous)` means the exchange succeeded; `Err(actual)` means it
-    /// failed, including possible spurious failure. For `Atomic<f32>` and
-    /// `Atomic<f64>`, `Err` remains failure even when `actual.to_bits()` equals
-    /// `current.to_bits()`, because weak CAS may fail spuriously.
+    /// `Ok(previous)` when the value was replaced, or `Err(actual)` when the
+    /// comparison failed, including possible spurious failure.
     ///
     /// # Errors
     ///
     /// Returns `Err(actual)` with the observed value when the exchange fails.
     /// A weak exchange may also return this error spuriously.
     ///
-    /// For `Atomic<f32>` and `Atomic<f64>`, comparison uses raw bits, so
-    /// `+0.0` and `-0.0` differ and NaNs match only when their bits match.
-    /// Determine success from `Ok` or `Err`, never by comparing the returned
-    /// float with `current`.
+    /// For `Atomic<f32>` and `Atomic<f64>`, the same caveat applies to raw-bit
+    /// equality: `0.0` and `-0.0` compare equal by [`PartialEq`] but are
+    /// different CAS values. Use [`compare_set_weak`](Self::compare_set_weak)
+    /// or compare [`to_bits`](f32::to_bits) values when distinguishing success
+    /// from failure matters.
     ///
     /// # Examples
     ///
@@ -425,30 +548,40 @@ where
         AtomicOps::compare_exchange_weak(&self.primitive, current, new)
     }
 
-    /// Updates the value with a function and returns the previous value.
+    /// Applies an infallible transformation until its candidate is committed,
+    /// then returns the previous value.
     ///
-    /// The update uses a CAS loop until it succeeds. The closure may be called
-    /// more than once under contention.
+    /// The closure receives the current value and returns a replacement. The
+    /// compare-exchange loop may call it repeatedly after contention or a
+    /// spurious backend failure, so it must not perform externally visible
+    /// side effects or depend on an exact call count. Success linearizes at
+    /// the successful CAS. This method uses AcqRel ordering for successful
+    /// updates and Acquire ordering for reads and failed CASes.
     ///
     /// # Type Parameters
     ///
-    /// * `F` - An update closure that may be called multiple times during CAS
-    ///   retries under contention.
+    /// * `F` - An `FnMut(T) -> T` transformation that may run more than once.
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that maps the current value to the next value.
+    /// * `f` - Computes a replacement for the value observed by this attempt.
     ///
     /// # Returns
     ///
-    /// The value before the successful update.
+    /// Returns the value observed before the successful update, as supplied
+    /// to the closure for the committing attempt.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `f` panics. That attempt performs no update, but writes that
+    /// `f` or other threads already performed are not rolled back.
     ///
     /// # Examples
     ///
     /// ```rust
     /// use qubit_atomic::Atomic;
     ///
-    /// let atomic = Atomic::<i32>::new(3);
+    /// let atomic = Atomic::new(3);
     /// assert_eq!(atomic.fetch_update(|x| x * 2), 3);
     /// assert_eq!(atomic.load(), 6);
     /// ```
@@ -460,30 +593,40 @@ where
         AtomicOps::fetch_update(&self.primitive, f)
     }
 
-    /// Updates the value with a function and returns the new value.
+    /// Applies an infallible transformation until its candidate is committed,
+    /// then returns that committed candidate.
     ///
-    /// The update uses a CAS loop until it succeeds. The closure may be called
-    /// more than once under contention.
+    /// The closure receives the current value and returns a replacement. The
+    /// compare-exchange loop may call it repeatedly after contention or a
+    /// spurious backend failure, so it must not perform externally visible
+    /// side effects or depend on an exact call count. Success linearizes at
+    /// the successful CAS; this method returns its candidate without loading
+    /// again. It uses AcqRel ordering for successful updates and Acquire
+    /// ordering for reads and failed CASes.
     ///
     /// # Type Parameters
     ///
-    /// * `F` - An update closure that may be called multiple times during CAS
-    ///   retries under contention.
+    /// * `F` - An `FnMut(T) -> T` transformation that may run more than once.
     ///
     /// # Parameters
     ///
-    /// * `f` - A function that maps the current value to the next value.
+    /// * `f` - Computes a replacement for the value observed by this attempt.
     ///
     /// # Returns
     ///
-    /// The value committed by the successful update.
+    /// Returns the candidate committed by the successful update.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `f` panics. That attempt performs no update, but writes that
+    /// `f` or other threads already performed are not rolled back.
     ///
     /// # Examples
     ///
     /// ```rust
     /// use qubit_atomic::Atomic;
     ///
-    /// let atomic = Atomic::<i32>::new(3);
+    /// let atomic = Atomic::new(3);
     /// assert_eq!(atomic.update_and_get(|x| x * 2), 6);
     /// assert_eq!(atomic.load(), 6);
     /// ```
@@ -494,117 +637,98 @@ where
     {
         AtomicOps::update_and_get(&self.primitive, f)
     }
-
-    /// Conditionally updates the value with a function.
-    ///
-    /// The update uses a CAS loop until it succeeds or the closure rejects the
-    /// observed current value by returning `None`. The closure may be called
-    /// more than once under contention.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - A conditional update closure that may be called multiple times
-    ///   during CAS retries under contention.
-    ///
-    /// # Parameters
-    ///
-    /// * `f` - A function that maps the current value to `Some(next)` to update
-    ///   the atomic, or `None` to leave it unchanged.
-    ///
-    /// # Returns
-    ///
-    /// `Some(old_value)` with the value before the successful update, or `None`
-    /// when `f` rejects the observed current value.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::<i32>::new(3);
-    /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()), Some(3));
-    /// assert_eq!(atomic.load(), 4);
-    /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()), None);
-    /// assert_eq!(atomic.load(), 4);
-    /// ```
-    #[must_use]
-    #[inline]
-    pub fn try_update<F>(&self, f: F) -> Option<T>
-    where
-        F: FnMut(T) -> Option<T>,
-    {
-        AtomicOps::try_update(&self.primitive, f)
-    }
-
-    /// Conditionally updates the value with a function and returns the new
-    /// value.
-    ///
-    /// The update uses a CAS loop until it succeeds or the closure rejects the
-    /// observed current value by returning `None`. The closure may be called
-    /// more than once under contention.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - A conditional update closure that may be called multiple times
-    ///   during CAS retries under contention.
-    ///
-    /// # Parameters
-    ///
-    /// * `f` - A function that maps the current value to `Some(next)` to update
-    ///   the atomic, or `None` to leave it unchanged.
-    ///
-    /// # Returns
-    ///
-    /// `Some(new_value)` with the value committed by the successful update, or
-    /// `None` when `f` rejects the observed current value.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    ///
-    /// let atomic = Atomic::<i32>::new(3);
-    /// assert_eq!(
-    ///     atomic.try_update_and_get(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()),
-    ///     Some(4),
-    /// );
-    /// assert_eq!(atomic.load(), 4);
-    /// assert_eq!(
-    ///     atomic.try_update_and_get(|x| (x % 2 == 1).then(|| x.checked_add(1)).flatten()),
-    ///     None,
-    /// );
-    /// assert_eq!(atomic.load(), 4);
-    /// ```
-    #[must_use]
-    #[inline]
-    pub fn try_update_and_get<F>(&self, f: F) -> Option<T>
-    where
-        F: FnMut(T) -> Option<T>,
-    {
-        AtomicOps::try_update_and_get(&self.primitive, f)
-    }
-
-    /// Returns the raw backend atomic value.
-    ///
-    /// Use this method only when the default orderings are not appropriate
-    /// and the caller needs direct access to the backend atomic storage.
-    ///
-    /// # Returns
-    ///
-    /// A shared reference to the raw backend atomic value.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::Atomic;
-    /// use std::sync::atomic::Ordering;
-    ///
-    /// let atomic = Atomic::<i32>::new(0);
-    /// assert_eq!(atomic.inner().load(Ordering::Relaxed), 0);
-    /// ```
-    #[must_use]
-    #[inline]
-    pub fn inner(&self) -> &T::Inner {
-        T::inner(&self.primitive)
-    }
 }
+
+macro_rules! impl_const_new {
+    ($value:ty, $backend:ty) => {
+        impl Atomic<$value>
+        where
+            $value: AtomicValue<Primitive = $backend>,
+        {
+            /// Constructs a scalar atomic in a static initializer.
+            #[must_use = "use the returned value"]
+            #[inline]
+            pub const fn const_new(value: $value) -> Self {
+                Self {
+                    primitive: <$backend>::new(value),
+                }
+            }
+        }
+    };
+}
+
+macro_rules! impl_std_atomic_ref {
+    ($value:ty, $backend:ty, $std:ty) => {
+        impl Atomic<$value> {
+            /// Borrows the standard library atomic storage used by this type.
+            #[must_use = "use the returned value"]
+            #[inline]
+            pub fn as_std_atomic(&self) -> &$std {
+                self.primitive.inner()
+            }
+        }
+    };
+}
+
+macro_rules! impl_std_bits_ref {
+    ($value:ty, $backend:ty, $std:ty) => {
+        impl Atomic<$value> {
+            /// Borrows the integer atomic storage containing this float's bits.
+            #[must_use = "use the returned value"]
+            #[inline]
+            pub fn as_std_bits(&self) -> &$std {
+                self.primitive.inner()
+            }
+        }
+    };
+}
+
+impl_std_atomic_ref!(
+    bool,
+    super::atomic_bool_backend::AtomicBoolBackend,
+    std::sync::atomic::AtomicBool
+);
+impl_std_atomic_ref!(i8, super::atomic_i8::AtomicI8Backend, std::sync::atomic::AtomicI8);
+impl_std_atomic_ref!(i16, super::atomic_i16::AtomicI16Backend, std::sync::atomic::AtomicI16);
+impl_std_atomic_ref!(i32, super::atomic_i32::AtomicI32Backend, std::sync::atomic::AtomicI32);
+impl_std_atomic_ref!(i64, super::atomic_i64::AtomicI64Backend, std::sync::atomic::AtomicI64);
+impl_std_atomic_ref!(
+    isize,
+    super::atomic_isize::AtomicIsizeBackend,
+    std::sync::atomic::AtomicIsize
+);
+impl_std_atomic_ref!(u8, super::atomic_u8::AtomicU8Backend, std::sync::atomic::AtomicU8);
+impl_std_atomic_ref!(u16, super::atomic_u16::AtomicU16Backend, std::sync::atomic::AtomicU16);
+impl_std_atomic_ref!(u32, super::atomic_u32::AtomicU32Backend, std::sync::atomic::AtomicU32);
+impl_std_atomic_ref!(u64, super::atomic_u64::AtomicU64Backend, std::sync::atomic::AtomicU64);
+impl_std_atomic_ref!(
+    usize,
+    super::atomic_usize::AtomicUsizeBackend,
+    std::sync::atomic::AtomicUsize
+);
+impl_std_bits_ref!(
+    f32,
+    super::atomic_f32_backend::AtomicF32Backend,
+    std::sync::atomic::AtomicU32
+);
+impl_std_bits_ref!(
+    f64,
+    super::atomic_f64_backend::AtomicF64Backend,
+    std::sync::atomic::AtomicU64
+);
+
+impl_const_new!(bool, super::atomic_bool_backend::AtomicBoolBackend);
+impl_const_new!(f32, super::atomic_f32_backend::AtomicF32Backend);
+impl_const_new!(f64, super::atomic_f64_backend::AtomicF64Backend);
+impl_const_new!(i8, super::atomic_i8::AtomicI8Backend);
+impl_const_new!(i16, super::atomic_i16::AtomicI16Backend);
+impl_const_new!(i32, super::atomic_i32::AtomicI32Backend);
+impl_const_new!(i64, super::atomic_i64::AtomicI64Backend);
+impl_const_new!(i128, super::atomic_i128::AtomicI128Backend);
+impl_const_new!(isize, super::atomic_isize::AtomicIsizeBackend);
+impl_const_new!(u8, super::atomic_u8::AtomicU8Backend);
+impl_const_new!(u16, super::atomic_u16::AtomicU16Backend);
+impl_const_new!(u32, super::atomic_u32::AtomicU32Backend);
+impl_const_new!(u64, super::atomic_u64::AtomicU64Backend);
+impl_const_new!(u128, super::atomic_u128::AtomicU128Backend);
+impl_const_new!(usize, super::atomic_usize::AtomicUsizeBackend);

@@ -7,7 +7,6 @@
 // =============================================================================
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::thread;
 
 use qubit_atomic::Atomic;
@@ -113,19 +112,31 @@ fn test_sub() {
 }
 
 #[test]
-fn test_mul() {
+fn test_rmw_add_sub_return_old_and_committed_values() {
     let atomic = Atomic::<f32>::new(10.0);
-    let old = atomic.fetch_mul(2.5);
-    assert!((old - 10.0).abs() < EPSILON);
-    assert!((atomic.load() - 25.0).abs() < EPSILON);
+
+    assert_eq!(atomic.relaxed().fetch_add(2.5), 10.0);
+    assert_eq!(atomic.load(), 12.5);
+    assert_eq!(atomic.relaxed().fetch_sub(1.5), 12.5);
+    assert_eq!(atomic.load(), 11.0);
+    assert_eq!(atomic.relaxed().add_and_get(2.0), 13.0);
+    assert_eq!(atomic.load(), 13.0);
+    assert_eq!(atomic.relaxed().sub_and_get(3.0), 10.0);
+    assert_eq!(atomic.load(), 10.0);
 }
 
 #[test]
-fn test_div() {
-    let atomic = Atomic::<f32>::new(10.0);
-    let old = atomic.fetch_div(2.0);
-    assert!((old - 10.0).abs() < EPSILON);
-    assert!((atomic.load() - 5.0).abs() < EPSILON);
+fn test_try_update_and_get_commits_or_preserves_value() {
+    let atomic = Atomic::<f32>::new(12.0);
+
+    assert_eq!(atomic.try_update_and_get(|current| Some(current + 1.0)), Ok(13.0));
+    assert_eq!(atomic.load(), 13.0);
+    assert_eq!(atomic.try_update_and_get(|_| None), Err(13.0));
+    assert_eq!(atomic.load(), 13.0);
+    assert_eq!(atomic.try_update_and_get(|current| Some(current * 2.0)), Ok(26.0));
+    assert_eq!(atomic.load(), 26.0);
+    assert_eq!(atomic.try_update_and_get(|_| None), Err(26.0));
+    assert_eq!(atomic.load(), 26.0);
 }
 
 #[test]
@@ -335,7 +346,7 @@ fn test_nan_functional_updates_and_rejection() {
     assert_eq!(atomic.load(), 2.0);
     atomic.store(a);
     let old = atomic
-        .try_update(|current| {
+        .try_fetch_update(|current| {
             assert_eq!(current.to_bits(), a.to_bits());
             Some(3.0)
         })
@@ -354,11 +365,11 @@ fn test_nan_functional_updates_and_rejection() {
     atomic.store(a);
     assert!(
         atomic
-            .try_update(|current| {
+            .try_fetch_update(|current| {
                 assert_eq!(current.to_bits(), a.to_bits());
                 None
             })
-            .is_none()
+            .is_err()
     );
     assert_eq!(atomic.load().to_bits(), a.to_bits());
     assert!(
@@ -367,33 +378,9 @@ fn test_nan_functional_updates_and_rejection() {
                 assert_eq!(current.to_bits(), a.to_bits());
                 None
             })
-            .is_none()
+            .is_err()
     );
     assert_eq!(atomic.load().to_bits(), a.to_bits());
-}
-
-#[test]
-fn test_inner() {
-    let atomic = Atomic::<f32>::new(1.0);
-    let bits = atomic.inner().load(Ordering::Relaxed);
-    assert_eq!(f32::from_bits(bits), 1.0);
-
-    atomic.inner().store(2.0f32.to_bits(), Ordering::Release);
-    assert!((atomic.load() - 2.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_inner_cas() {
-    let atomic = Atomic::<f32>::new(1.0);
-    let current_bits = atomic.inner().load(Ordering::Relaxed);
-    let new_bits = 2.0f32.to_bits();
-
-    atomic
-        .inner()
-        .compare_exchange(current_bits, new_bits, Ordering::AcqRel, Ordering::Acquire)
-        .expect("compare_exchange should succeed with the observed current value");
-
-    assert!((atomic.load() - 2.0).abs() < EPSILON);
 }
 
 #[test]
@@ -411,72 +398,12 @@ fn test_sub_negative() {
 }
 
 #[test]
-fn test_mul_negative() {
-    let atomic = Atomic::<f32>::new(10.0);
-    let old = atomic.fetch_mul(-2.0);
-    assert!((old - 10.0).abs() < EPSILON);
-    assert!((atomic.load() - (-20.0)).abs() < EPSILON);
-}
-
-#[test]
-fn test_div_by_zero() {
-    let atomic = Atomic::<f32>::new(10.0);
-    let old = atomic.fetch_div(0.0);
-    assert!((old - 10.0).abs() < EPSILON);
-    assert!(atomic.load().is_infinite());
-}
-
-#[test]
 fn test_compare_and_set_failure_returns_actual() {
     let atomic = Atomic::<f32>::new(1.0);
     match atomic.compare_set(2.0, 3.0) {
         Ok(_) => panic!("compare_set should fail when the current value does not match"),
         Err(actual) => assert!((actual - 1.0).abs() < EPSILON),
     }
-}
-
-#[test]
-fn test_concurrent_mul() {
-    let value = Arc::new(Atomic::<f32>::new(1.0));
-    let mut handles = vec![];
-
-    for _ in 0..5 {
-        let value = value.clone();
-        let handle = thread::spawn(move || {
-            value.fetch_mul(2.0);
-        });
-        handles.push(handle);
-    }
-
-    for handle in handles {
-        handle.join().expect("worker thread should complete without panicking");
-    }
-
-    // Result should be 2^5 = 32
-    let result = value.load();
-    assert!((result - 32.0).abs() < 0.01);
-}
-
-#[test]
-fn test_concurrent_div() {
-    let value = Arc::new(Atomic::<f32>::new(1024.0));
-    let mut handles = vec![];
-
-    for _ in 0..5 {
-        let value = value.clone();
-        let handle = thread::spawn(move || {
-            value.fetch_div(2.0);
-        });
-        handles.push(handle);
-    }
-
-    for handle in handles {
-        handle.join().expect("worker thread should complete without panicking");
-    }
-
-    // Result should be 1024 / 2^5 = 32
-    let result = value.load();
-    assert!((result - 32.0).abs() < 0.01);
 }
 
 #[test]
@@ -526,22 +453,6 @@ fn test_add_zero() {
 fn test_sub_zero() {
     let atomic = Atomic::<f32>::new(10.0);
     let old = atomic.fetch_sub(0.0);
-    assert!((old - 10.0).abs() < EPSILON);
-    assert!((atomic.load() - 10.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_mul_one() {
-    let atomic = Atomic::<f32>::new(10.0);
-    let old = atomic.fetch_mul(1.0);
-    assert!((old - 10.0).abs() < EPSILON);
-    assert!((atomic.load() - 10.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_div_one() {
-    let atomic = Atomic::<f32>::new(10.0);
-    let old = atomic.fetch_div(1.0);
     assert!((old - 10.0).abs() < EPSILON);
     assert!((atomic.load() - 10.0).abs() < EPSILON);
 }
@@ -689,83 +600,6 @@ fn test_concurrent_sub_high_contention() {
 }
 
 #[test]
-fn test_concurrent_mul_and_div() {
-    let atomic = Arc::new(Atomic::<f32>::new(100.0));
-    let mut handles = vec![];
-
-    // Some threads multiply, some divide
-    for i in 0..10 {
-        let atomic = atomic.clone();
-        let handle = thread::spawn(move || {
-            if i % 2 == 0 {
-                atomic.fetch_mul(1.1);
-            } else {
-                atomic.fetch_div(1.1);
-            }
-        });
-        handles.push(handle);
-    }
-
-    for handle in handles {
-        handle.join().expect("worker thread should complete without panicking");
-    }
-
-    // Result should be close to original (5 muls and 5 divs)
-    let result = atomic.load();
-    assert!(result > 50.0 && result < 200.0);
-}
-
-#[test]
-fn test_concurrent_mul_extreme_contention() {
-    let atomic = Arc::new(Atomic::<f32>::new(1.0));
-    let mut handles = vec![];
-
-    // Very high contention: 30 threads, each doing 20 multiplications
-    for _ in 0..30 {
-        let atomic = atomic.clone();
-        let handle = thread::spawn(move || {
-            for _ in 0..20 {
-                atomic.fetch_mul(1.001);
-            }
-        });
-        handles.push(handle);
-    }
-
-    for handle in handles {
-        handle.join().expect("worker thread should complete without panicking");
-    }
-
-    // Result should be greater than 1.0
-    let result = atomic.load();
-    assert!(result > 1.0);
-}
-
-#[test]
-fn test_concurrent_div_extreme_contention() {
-    let atomic = Arc::new(Atomic::<f32>::new(1000000.0));
-    let mut handles = vec![];
-
-    // Very high contention: 30 threads, each doing 20 divisions
-    for _ in 0..30 {
-        let atomic = atomic.clone();
-        let handle = thread::spawn(move || {
-            for _ in 0..20 {
-                atomic.fetch_div(1.001);
-            }
-        });
-        handles.push(handle);
-    }
-
-    for handle in handles {
-        handle.join().expect("worker thread should complete without panicking");
-    }
-
-    // Result should be less than original
-    let result = atomic.load();
-    assert!(result < 1000000.0);
-}
-
-#[test]
 fn test_concurrent_get_and_update_contention() {
     let atomic = Arc::new(Atomic::<f32>::new(0.0));
     let mut handles = vec![];
@@ -810,38 +644,6 @@ fn test_atomic_number_fetch_sub_negative() {
 }
 
 #[test]
-fn test_atomic_number_fetch_mul_by_zero() {
-    let atomic = Atomic::<f32>::new(5.0);
-    let old = atomic.fetch_mul(0.0);
-    assert!((old - 5.0).abs() < EPSILON);
-    assert!((atomic.load() - 0.0).abs() < EPSILON);
-}
-
-#[test]
-fn test_atomic_number_fetch_mul_by_negative() {
-    let atomic = Atomic::<f32>::new(3.0);
-    let old = atomic.fetch_mul(-2.0);
-    assert!((old - 3.0).abs() < EPSILON);
-    assert!((atomic.load() - (-6.0)).abs() < EPSILON);
-}
-
-#[test]
-fn test_atomic_number_fetch_div_by_negative() {
-    let atomic = Atomic::<f32>::new(12.0);
-    let old = atomic.fetch_div(-4.0);
-    assert!((old - 12.0).abs() < EPSILON);
-    assert!((atomic.load() - (-3.0)).abs() < EPSILON);
-}
-
-#[test]
-fn test_atomic_number_fetch_div_fractional() {
-    let atomic = Atomic::<f32>::new(10.0);
-    let old = atomic.fetch_div(3.0);
-    assert!((old - 10.0).abs() < EPSILON);
-    assert!((atomic.load() - (10.0 / 3.0)).abs() < EPSILON);
-}
-
-#[test]
 fn test_atomic_number_operations_chain() {
     let atomic = Atomic::<f32>::new(10.0);
 
@@ -849,17 +651,13 @@ fn test_atomic_number_operations_chain() {
     atomic.fetch_add(5.0);
     assert!((atomic.load() - 15.0).abs() < EPSILON);
 
-    // 15.0 * 2.0 = 30.0
-    atomic.fetch_mul(2.0);
-    assert!((atomic.load() - 30.0).abs() < EPSILON);
-
-    // 30.0 - 10.0 = 20.0
+    // 15.0 - 10.0 = 5.0
     atomic.fetch_sub(10.0);
-    assert!((atomic.load() - 20.0).abs() < EPSILON);
-
-    // 20.0 / 4.0 = 5.0
-    atomic.fetch_div(4.0);
     assert!((atomic.load() - 5.0).abs() < EPSILON);
+
+    // 5.0 + 2.5 = 7.5
+    atomic.fetch_add(2.5);
+    assert!((atomic.load() - 7.5).abs() < EPSILON);
 }
 
 #[test]
@@ -888,4 +686,28 @@ fn test_atomic_number_concurrent_operations() {
     // 2.5
     let result = atomic.load();
     assert!((result - 2.5).abs() < EPSILON);
+}
+
+#[test]
+fn test_f32_signed_zero_raw_bit_cas() {
+    let negative_zero = -0.0_f32;
+    let value = Atomic::new(negative_zero);
+    assert_eq!(
+        value.compare_exchange(0.0, 1.0).unwrap_err().to_bits(),
+        negative_zero.to_bits(),
+    );
+    assert_eq!(
+        value.compare_exchange(negative_zero, 1.0).unwrap().to_bits(),
+        negative_zero.to_bits(),
+    );
+}
+
+#[test]
+fn test_f32_infinity_arithmetic_and_unchanged_rounding() {
+    let value = Atomic::new(f32::INFINITY);
+    assert_eq!(value.add_and_get(1.0), f32::INFINITY);
+    assert!(value.sub_and_get(f32::INFINITY).is_nan());
+
+    value.store(1.0);
+    assert_eq!(value.add_and_get(f32::EPSILON / 4.0).to_bits(), 1.0_f32.to_bits(),);
 }

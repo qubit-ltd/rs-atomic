@@ -75,12 +75,12 @@ use crate::atomic::atomic_ops::AtomicOps;
 /// assert_eq!(flag.load(), true);
 /// ```
 #[repr(transparent)]
-pub struct AtomicBool {
+pub struct AtomicBoolBackend {
     /// Standard-library atomic boolean used as the storage backend.
     inner: StdAtomicBool,
 }
 
-impl AtomicBool {
+impl AtomicBoolBackend {
     /// Creates a new atomic boolean.
     ///
     /// # Parameters
@@ -139,6 +139,10 @@ impl AtomicBool {
 
     /// Sets a new value.
     ///
+    /// # Parameters
+    ///
+    /// * `value` - The new value to set.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `Release` ordering. This ensures that:
@@ -148,10 +152,6 @@ impl AtomicBool {
     /// - Prevents reordering of prior reads/writes after this store.
     ///
     /// This is appropriate for publishing shared state to other threads.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The new value to set.
     ///
     /// # Examples
     ///
@@ -169,6 +169,10 @@ impl AtomicBool {
 
     /// Swaps the current value with a new value, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `value` - The new value to swap in.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `AcqRel` ordering. This ensures that:
@@ -178,10 +182,6 @@ impl AtomicBool {
     /// - **Release**: All prior writes in this thread are visible to other
     ///   threads whose acquire operation reads from this successful write or
     ///   its release sequence.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The new value to swap in.
     ///
     /// # Returns
     ///
@@ -209,6 +209,11 @@ impl AtomicBool {
     /// `Ok(())`. Otherwise, returns `Err(actual)` where `actual` is the
     /// current value.
     ///
+    /// # Parameters
+    ///
+    /// * `current` - The expected current value.
+    /// * `new` - The new value to set if current matches.
+    ///
     /// # Memory Ordering
     ///
     /// - **Success**: The acquire read side synchronizes only if it reads from
@@ -220,11 +225,6 @@ impl AtomicBool {
     ///
     /// This pattern is essential for implementing lock-free algorithms where
     /// you need to retry based on the observed value.
-    ///
-    /// # Parameters
-    ///
-    /// * `current` - The expected current value.
-    /// * `new` - The new value to set if current matches.
     ///
     /// # Returns
     ///
@@ -467,16 +467,16 @@ impl AtomicBool {
 
     /// Atomically performs logical AND, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to AND with.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `AcqRel` ordering. The acquire read side synchronizes only when it
     /// reads from a release operation or its release sequence; the successful
     /// write side publishes prior writes. This operation depends on the current
     /// value.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The value to AND with.
     ///
     /// # Returns
     ///
@@ -499,16 +499,16 @@ impl AtomicBool {
 
     /// Atomically performs logical OR, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to OR with.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `AcqRel` ordering. The acquire read side synchronizes only when it
     /// reads from a release operation or its release sequence; the successful
     /// write side publishes prior writes. This operation depends on the current
     /// value.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The value to OR with.
     ///
     /// # Returns
     ///
@@ -531,16 +531,16 @@ impl AtomicBool {
 
     /// Atomically performs logical XOR, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to XOR with.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `AcqRel` ordering. The acquire read side synchronizes only when it
     /// reads from a release operation or its release sequence; the successful
     /// write side publishes prior writes. This operation depends on the current
     /// value.
-    ///
-    /// # Parameters
-    ///
-    /// * `value` - The value to XOR with.
     ///
     /// # Returns
     ///
@@ -748,9 +748,9 @@ impl AtomicBool {
     /// use qubit_atomic::Atomic;
     ///
     /// let flag = Atomic::<bool>::new(false);
-    /// assert_eq!(flag.try_update(|current| (!current).then_some(true)), Some(false));
+    /// assert_eq!(flag.try_fetch_update(|current| (!current).then_some(true)), Ok(false));
     /// assert_eq!(flag.load(), true);
-    /// assert_eq!(flag.try_update(|current| (!current).then_some(true)), None);
+    /// assert_eq!(flag.try_fetch_update(|current| (!current).then_some(true)), Err(true));
     /// assert_eq!(flag.load(), true);
     /// ```
     #[must_use]
@@ -800,12 +800,12 @@ impl AtomicBool {
     /// let flag = Atomic::<bool>::new(false);
     /// assert_eq!(
     ///     flag.try_update_and_get(|current| (!current).then_some(true)),
-    ///     Some(true),
+    ///     Ok(true),
     /// );
     /// assert_eq!(flag.load(), true);
     /// assert_eq!(
     ///     flag.try_update_and_get(|current| (!current).then_some(true)),
-    ///     None,
+    ///     Err(true),
     /// );
     /// assert_eq!(flag.load(), true);
     /// ```
@@ -847,8 +847,8 @@ impl AtomicBool {
     /// use std::sync::atomic::Ordering;
     ///
     /// let flag = Atomic::<bool>::new(false);
-    /// flag.inner().store(true, Ordering::Relaxed);
-    /// assert_eq!(flag.inner().load(Ordering::Relaxed), true);
+    /// flag.as_std_atomic().store(true, Ordering::Relaxed);
+    /// assert_eq!(flag.as_std_atomic().load(Ordering::Relaxed), true);
     /// ```
     #[must_use]
     #[inline]
@@ -857,9 +857,94 @@ impl AtomicBool {
     }
 }
 
-impl AtomicOps for AtomicBool {
+impl AtomicOps for AtomicBoolBackend {
     /// The boolean value stored by this atomic wrapper.
     type Value = bool;
+
+    /// Loads the boolean using `ordering`.
+    ///
+    /// # Parameters
+    ///
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    ///
+    /// # Returns
+    ///
+    /// The loaded boolean value.
+    #[inline]
+    fn load_with_ordering(&self, ordering: Ordering) -> bool {
+        self.inner.load(ordering)
+    }
+
+    /// Stores `value` using `ordering`.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to publish into the atomic.
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    #[inline]
+    fn store_with_ordering(&self, value: bool, ordering: Ordering) {
+        self.inner.store(value, ordering);
+    }
+
+    /// Replaces the boolean using `ordering` and returns its previous value.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The candidate value supplied to the atomic operation.
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    ///
+    /// # Returns
+    ///
+    /// The boolean value replaced by the swap.
+    #[inline]
+    fn swap_with_ordering(&self, value: bool, ordering: Ordering) -> bool {
+        self.inner.swap(value, ordering)
+    }
+
+    /// Compares the current value and conditionally installs `new`.
+    ///
+    /// # Parameters
+    ///
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
+    /// * `success` - The memory ordering used when compare-exchange commits the
+    ///   candidate.
+    /// * `failure` - The valid load ordering used when compare-exchange
+    ///   observes a different value.
+    ///
+    /// # Returns
+    ///
+    /// The previous value on success, or the observed value on failure.
+    #[inline]
+    fn compare_exchange_with_ordering(
+        &self,
+        current: bool,
+        new: bool,
+        success: Ordering,
+        failure: Ordering,
+    ) -> Result<bool, bool> {
+        self.inner.compare_exchange(current, new, success, failure)
+    }
+
+    #[inline]
+    fn compare_exchange_weak_with_ordering(
+        &self,
+        current: bool,
+        new: bool,
+        success: Ordering,
+        failure: Ordering,
+    ) -> Result<bool, bool> {
+        self.inner.compare_exchange_weak(current, new, success, failure)
+    }
+
+    #[inline]
+    fn try_update_with_ordering<F>(&self, success: Ordering, failure: Ordering, f: F) -> Result<bool, bool>
+    where
+        F: FnMut(bool) -> Option<bool>,
+    {
+        self.inner.try_update(success, failure, f)
+    }
 
     /// Loads the current boolean using this wrapper's acquire ordering.
     ///
@@ -875,7 +960,7 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `value` - The boolean value to store.
+    /// * `value` - The value to publish into the atomic.
     #[inline]
     fn store(&self, value: bool) {
         self.store(value);
@@ -885,7 +970,7 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `value` - The value to store.
+    /// * `value` - The candidate value to install atomically.
     ///
     /// # Returns
     ///
@@ -900,8 +985,9 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value.
-    /// * `new` - The value to store when the expectation matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -919,8 +1005,9 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value.
-    /// * `new` - The value to store when the expectation matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -940,8 +1027,9 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value.
-    /// * `new` - The value to store when the expectation matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -955,8 +1043,9 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value.
-    /// * `new` - The value to store when the expectation matches.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -976,7 +1065,8 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `f` - Computes a candidate value from the observed value.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange.
     ///
     /// # Returns
     ///
@@ -999,7 +1089,8 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `f` - Computes a candidate value from the observed value.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange.
     ///
     /// # Returns
     ///
@@ -1021,7 +1112,8 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `f` - Computes a candidate value, or returns `None` to reject it.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value.
     ///
     /// # Returns
     ///
@@ -1044,7 +1136,8 @@ impl AtomicOps for AtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `f` - Computes a candidate value, or returns `None` to reject it.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value.
     ///
     /// # Returns
     ///
@@ -1055,5 +1148,71 @@ impl AtomicOps for AtomicBool {
         F: FnMut(bool) -> Option<bool>,
     {
         self.try_update_and_get(f)
+    }
+}
+
+/// Alias for [`crate::Atomic<bool>`].
+pub type AtomicBool = crate::Atomic<bool>;
+
+#[cfg(test)]
+mod tests {
+    use super::AtomicBoolBackend;
+    use crate::atomic::atomic_ops::AtomicOps;
+
+    #[test]
+    fn test_atomic_ops_adapter_returns_observed_values_and_respects_rejection() {
+        let atomic = AtomicBoolBackend::new(false);
+
+        assert_eq!(
+            <AtomicBoolBackend as AtomicOps>::compare_set(&atomic, true, true),
+            Err(false)
+        );
+        assert!(!<AtomicBoolBackend as AtomicOps>::load(&atomic));
+        assert_eq!(
+            <AtomicBoolBackend as AtomicOps>::compare_set(&atomic, false, true),
+            Ok(())
+        );
+        assert!(<AtomicBoolBackend as AtomicOps>::fetch_update(&atomic, |value| !value));
+        assert!(!<AtomicBoolBackend as AtomicOps>::load(&atomic));
+
+        assert_eq!(<AtomicBoolBackend as AtomicOps>::try_update(&atomic, |_| None), None);
+        assert!(!<AtomicBoolBackend as AtomicOps>::load(&atomic));
+        assert_eq!(
+            <AtomicBoolBackend as AtomicOps>::try_update_and_get(&atomic, |_| Some(true)),
+            Some(true)
+        );
+        assert!(!<AtomicBoolBackend as AtomicOps>::update_and_get(&atomic, |value| {
+            !value
+        }));
+        assert!(!<AtomicBoolBackend as AtomicOps>::load(&atomic));
+    }
+
+    #[test]
+    fn test_boolean_backend_setters_and_conditional_updates_preserve_contracts() {
+        let atomic = AtomicBoolBackend::new(false);
+        assert!(!atomic.fetch_set());
+        assert!(atomic.load());
+        assert!(atomic.fetch_clear());
+        assert!(!atomic.load());
+        assert!(!atomic.fetch_not());
+        assert!(atomic.load());
+
+        assert_eq!(atomic.set_if_true(false), Ok(()));
+        assert!(!atomic.load());
+        assert_eq!(atomic.set_if_true(true), Err(false));
+        assert!(!atomic.load());
+        assert_eq!(atomic.set_if_false(true), Ok(()));
+        assert!(atomic.load());
+        assert_eq!(atomic.set_if_false(false), Err(true));
+        assert!(atomic.load());
+
+        assert_eq!(atomic.try_update(|value| Some(!value)), Some(true));
+        assert!(!atomic.load());
+        assert_eq!(atomic.try_update(|_| None), None);
+        assert!(!atomic.load());
+        assert_eq!(atomic.try_update_and_get(|value| Some(!value)), Some(true));
+        assert!(atomic.load());
+        assert_eq!(atomic.try_update_and_get(|_| None), None);
+        assert!(atomic.load());
     }
 }

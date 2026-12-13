@@ -6,481 +6,512 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-//! # Atomic Count
-//!
-//! Provides a non-negative atomic counter for values whose transitions are
-//! used as synchronization signals.
+//! Non-negative atomic state counter.
 
 use std::fmt;
-use std::sync::atomic::AtomicUsize as StdAtomicUsize;
-use std::sync::atomic::Ordering;
 
-/// Applies a checked update through the production weak-CAS retry loop.
-///
-/// The callbacks let private tests inject atomic behavior while sharing the
-/// ordering strategy and retry core used by [`AtomicCount`].
-///
-/// # Type Parameters
-///
-/// * `T` - The counter value type.
-/// * `L` - Callback that loads the current counter value using the supplied
-///   ordering.
-/// * `C` - Callback that attempts weak compare-exchange with supplied success
-///   and failure orderings.
-/// * `F` - Callback that computes the next value or rejects the update.
-///
-/// # Parameters
-///
-/// * `load` - Loads the initial counter value with the requested ordering.
-/// * `compare_exchange_weak` - Attempts to replace the observed value with the
-///   proposed value using the requested success and failure orderings.
-/// * `update` - Computes the proposed value from the current value, or returns
-///   `None` to reject the update.
-///
-/// # Returns
-///
-/// `Some(new_value)` after a successful update, or `None` when `update`
-/// rejects the observed value. On CAS failure, the returned actual value is
-/// used for the next update attempt. The load callback runs once; the update
-/// callback and compare-exchange callback may run repeatedly after CAS
-/// failures, so they should not rely on being called exactly once.
-pub(crate) fn try_update_atomic_count_with_ordering<T, L, C, F>(
-    mut load: L,
-    mut compare_exchange_weak: C,
-    mut update: F,
-) -> Option<T>
-where
-    T: Copy,
-    L: FnMut(Ordering) -> T,
-    C: FnMut(T, T, Ordering, Ordering) -> Result<T, T>,
-    F: FnMut(T) -> Option<T>,
-{
-    let mut current = load(Ordering::Acquire);
-    loop {
-        let next = update(current)?;
-        match compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
-            Ok(_) => return Some(next),
-            Err(actual) => current = actual,
-        }
-    }
-}
+use super::atomic::Atomic;
+use super::count_rmw::CountRmw;
+use super::rmw_order::RmwOrder;
 
-/// A non-negative atomic counter with synchronization-oriented operations.
+/// An atomic non-negative counter whose checked updates return their new value.
 ///
-/// Use this type when the counter value is part of a concurrent state machine,
-/// such as active task counts, in-flight request counts, resource usage counts,
-/// or shutdown and termination checks. Its operations return the value after
-/// the update, which makes zero-transition logic straightforward.
-///
-/// For pure metrics, statistics, event counters, or ID generation, prefer the
-/// regular atomic integer types such as [`Atomic<usize>`](crate::Atomic).
-/// Those types keep arithmetic operations lightweight for pure counting.
-///
-/// This counter never wraps. Incrementing past [`usize::MAX`] panics, and
-/// decrementing below zero panics. Use [`try_add`](Self::try_add),
-/// [`try_dec`](Self::try_dec), or [`try_sub`](Self::try_sub) when overflow or
-/// underflow is a normal business outcome.
+/// Updates use AcqRel ordering by default. A checked update may retry after any
+/// weak compare-exchange failure, including a spurious failure; contention can
+/// also cause retries. Each successful call returns its own
+/// committed value. Rejected checked operations return the observation that
+/// caused rejection and do not write. This counter has no reset or arbitrary
+/// update operation, so its non-negative state cannot be bypassed through this
+/// API.
 ///
 /// # Examples
 ///
-/// ```rust
+/// ```
 /// use qubit_atomic::AtomicCount;
 ///
-/// let active_tasks = AtomicCount::zero();
-///
-/// active_tasks.inc();
-/// assert!(!active_tasks.is_zero());
-///
-/// if active_tasks.dec() == 0 {
-///     // The last active task finished; notify termination waiters here.
+/// let active = AtomicCount::new(1);
+/// if active.dec() == 0 {
+///     // This operation performed the last active-to-zero transition.
 /// }
+/// assert_eq!(active.try_dec(), Err(0));
+/// ```
+///
+/// A destructor should handle invariant failures without panicking during
+/// unwinding:
+///
+/// ```
+/// use qubit_atomic::AtomicCount;
+///
+/// struct Permit<'a>(&'a AtomicCount);
+/// impl Drop for Permit<'_> {
+///     fn drop(&mut self) {
+///         if let Err(observed) = self.0.try_dec() {
+///             eprintln!("counter invariant violated at {observed}");
+///         }
+///     }
+/// }
+/// let active = AtomicCount::new(1);
+/// let _permit = Permit(&active);
 /// ```
 #[repr(transparent)]
 pub struct AtomicCount {
-    /// Standard-library atomic storage for the non-negative counter value.
-    inner: StdAtomicUsize,
+    /// Atomic storage for the counter value.
+    inner: Atomic<usize>,
 }
 
 impl AtomicCount {
-    /// Creates a new non-negative atomic counter.
+    /// Creates a counter initialized to `value`.
+    ///
+    /// The value is stored directly in the `usize` atomic backend and can be
+    /// used in a static initializer.
     ///
     /// # Parameters
     ///
-    /// * `value` - The initial counter value.
+    /// * `value` - The candidate value supplied to the atomic operation.
     ///
     /// # Returns
     ///
-    /// A counter initialized to `value`.
+    /// A counter whose initial value is `value`.
     ///
     /// # Examples
     ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::new(3);
-    /// assert_eq!(counter.get(), 3);
     /// ```
-    #[must_use]
-    #[inline]
+    /// use qubit_atomic::AtomicCount;
+    /// let count = AtomicCount::new(3);
+    /// assert_eq!(count.load(), 3);
+    /// ```
+    #[must_use = "use the returned value"]
     pub const fn new(value: usize) -> Self {
         Self {
-            inner: StdAtomicUsize::new(value),
+            inner: Atomic::<usize>::const_new(value),
         }
     }
 
-    /// Creates a new counter initialized to zero.
+    /// Creates a counter initialized to zero.
+    ///
+    /// This is equivalent to `AtomicCount::new(0)` and is also usable in a
+    /// static initializer.
     ///
     /// # Returns
     ///
-    /// A counter whose current value is zero.
+    /// A zero-valued counter.
     ///
     /// # Examples
     ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::zero();
-    /// assert!(counter.is_zero());
     /// ```
-    #[must_use]
-    #[inline]
+    /// use qubit_atomic::AtomicCount;
+    /// assert!(AtomicCount::zero().is_zero());
+    /// ```
+    #[must_use = "use the returned value"]
     pub const fn zero() -> Self {
         Self::new(0)
     }
 
-    /// Gets the current counter value.
+    /// Loads one snapshot of the counter using Acquire ordering.
+    ///
+    /// This is an observation only; another thread may update the counter
+    /// immediately after the load.
     ///
     /// # Returns
     ///
-    /// The current counter value.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::new(7);
-    /// assert_eq!(counter.get(), 7);
-    /// ```
-    #[must_use]
-    #[inline]
-    pub fn get(&self) -> usize {
-        self.inner.load(Ordering::Acquire)
+    /// The value observed by this load.
+    #[must_use = "use the returned value"]
+    pub fn load(&self) -> usize {
+        self.inner.load()
     }
 
-    /// Returns whether the current counter value is zero.
+    /// Loads one snapshot using Relaxed ordering, without synchronization.
+    ///
+    /// Use this for sampling when the count does not publish other data.
     ///
     /// # Returns
     ///
-    /// `true` if the current value is zero, otherwise `false`.
+    /// The value observed by this load.
+    #[must_use = "use the returned value"]
+    pub fn load_relaxed(&self) -> usize {
+        self.inner.load_relaxed()
+    }
+
+    /// Loads one snapshot using SeqCst ordering.
     ///
-    /// # Examples
+    /// This participates in the sequentially consistent order for SeqCst
+    /// operations; it does not make a multi-atomic protocol transactional.
     ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
+    /// # Returns
     ///
-    /// let counter = AtomicCount::zero();
-    /// assert!(counter.is_zero());
-    /// ```
+    /// The value observed by this load.
+    #[must_use = "use the returned value"]
+    pub fn load_seq_cst(&self) -> usize {
+        self.inner.load_seq_cst()
+    }
+
+    /// Reports whether one Acquire snapshot equals zero.
     ///
-    /// The result must be observed:
+    /// The result is observational and may be stale immediately after return.
     ///
-    /// ```compile_fail
-    /// #![deny(unused_must_use)]
-    /// use qubit_atomic::AtomicCount;
+    /// # Returns
     ///
-    /// AtomicCount::zero().is_zero();
-    /// ```
-    #[must_use]
-    #[inline]
+    /// `true` if the observed value is zero; otherwise `false`.
+    #[must_use = "use the returned value"]
     pub fn is_zero(&self) -> bool {
-        self.get() == 0
+        self.load() == 0
     }
 
-    /// Returns whether the current counter value is greater than zero.
+    /// Reports whether one Acquire snapshot is greater than zero.
+    ///
+    /// The result is observational and does not reserve or own any counted
+    /// resource.
     ///
     /// # Returns
     ///
-    /// `true` if the current value is greater than zero, otherwise `false`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::new(1);
-    /// assert!(counter.is_positive());
-    /// ```
-    #[must_use]
-    #[inline]
+    /// `true` if the observed value is positive; otherwise `false`.
+    #[must_use = "use the returned value"]
     pub fn is_positive(&self) -> bool {
-        self.get() > 0
+        self.load() > 0
     }
 
-    /// Increments the counter by one and returns the new value.
+    /// Creates a borrowed mutation view using `order` for its RMW operations.
+    ///
+    /// The view does not own the counter and cannot load, store, reset, or
+    /// expose its backend. Checked updates use a weak-CAS retry loop. Any
+    /// failed weak CAS, including a spurious failure, may cause another
+    /// attempt; contention can also cause retries.
+    ///
+    /// # Parameters
+    ///
+    /// * `order` - The selected RmwOrder, which determines success and failure
+    ///   orderings.
     ///
     /// # Returns
     ///
-    /// The counter value after the increment.
+    /// A copyable view borrowing this counter.
+    #[must_use = "use the returned value"]
+    pub fn rmw(&self, order: RmwOrder) -> CountRmw<'_, usize> {
+        CountRmw::new(self.inner.rmw(order))
+    }
+
+    /// Creates a borrowed mutation view using Relaxed RMW ordering.
+    ///
+    /// Successful operations provide atomicity but no acquire/release
+    /// synchronization.
+    ///
+    /// # Returns
+    ///
+    /// A view borrowing this counter with Relaxed ordering.
+    #[must_use = "use the returned value"]
+    pub fn relaxed(&self) -> CountRmw<'_, usize> {
+        self.rmw(RmwOrder::Relaxed)
+    }
+
+    /// Creates a borrowed mutation view using SeqCst RMW ordering.
+    ///
+    /// Successful operations participate in the sequentially consistent
+    /// order for SeqCst operations.
+    ///
+    /// # Returns
+    ///
+    /// A view borrowing this counter with SeqCst ordering.
+    #[must_use = "use the returned value"]
+    pub fn seq_cst(&self) -> CountRmw<'_, usize> {
+        self.rmw(RmwOrder::SeqCst)
+    }
+
+    /// Increments by one and returns the value committed by this operation.
+    ///
+    /// The checked update uses weak compare-exchange; any failure, including a
+    /// spurious failure, may restart the attempt, and contention can also cause
+    /// retries. The arithmetic is checked before commit, so overflow does not
+    /// modify the counter.
+    ///
+    /// # Returns
+    ///
+    /// The new count after the successful increment.
     ///
     /// # Panics
     ///
-    /// Panics if the increment would overflow [`usize::MAX`].
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::zero();
-    /// assert_eq!(counter.inc(), 1);
-    /// ```
-    #[inline]
+    /// Panics if the count is `usize::MAX`; the counter remains unchanged by
+    /// this operation.
     pub fn inc(&self) -> usize {
-        self.add(1)
+        self.try_inc()
+            .unwrap_or_else(|v| panic!("atomic counter overflow at {v}"))
     }
 
-    /// Adds `delta` to the counter and returns the new value.
+    /// Decrements by one and returns the value committed by this operation.
     ///
-    /// # Parameters
-    ///
-    /// * `delta` - The amount to add.
+    /// The returned zero identifies the unique operation that changed one to
+    /// zero for that transition. A failed weak CAS, including a spurious
+    /// failure, retries against the latest observed state; contention can also
+    /// cause retries.
     ///
     /// # Returns
     ///
-    /// The counter value after the addition.
+    /// The new count after the successful decrement.
     ///
     /// # Panics
     ///
-    /// Panics if the addition would overflow [`usize::MAX`].
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::new(2);
-    /// assert_eq!(counter.add(3), 5);
-    /// ```
-    #[inline]
-    pub fn add(&self, delta: usize) -> usize {
-        self.try_add(delta).expect("atomic counter overflow")
-    }
-
-    /// Tries to add `delta` to the counter.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The amount to add.
-    ///
-    /// # Returns
-    ///
-    /// `Some(new_value)` if the addition succeeds, or `None` if it would
-    /// overflow [`usize::MAX`]. On `None`, this invocation did not write.
-    /// Rejection skips the CAS for that iteration, though earlier failed CAS
-    /// attempts may have occurred; other threads may still write concurrently.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::new(2);
-    /// assert_eq!(counter.try_add(3), Some(5));
-    /// ```
-    #[inline]
-    pub fn try_add(&self, delta: usize) -> Option<usize> {
-        self.try_update(|current| current.checked_add(delta))
-    }
-
-    /// Decrements the counter by one and returns the new value.
-    ///
-    /// This method is useful for detecting the transition to zero:
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::new(1);
-    /// if counter.dec() == 0 {
-    ///     // This call consumed the final counted item.
-    /// }
-    /// ```
-    ///
-    /// # Returns
-    ///
-    /// The counter value after the decrement.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the current value is zero.
-    #[inline]
+    /// Panics if the observed count is zero; the counter remains unchanged.
     pub fn dec(&self) -> usize {
-        self.try_dec().expect("atomic counter underflow")
+        self.try_dec()
+            .unwrap_or_else(|v| panic!("atomic counter underflow at {v}"))
     }
 
-    /// Tries to decrement the counter by one.
-    ///
-    /// # Returns
-    ///
-    /// `Some(new_value)` if the decrement succeeds, or `None` if the current
-    /// value is zero. On `None`, this invocation did not write. Rejection
-    /// skips the CAS for that iteration, though earlier failed CAS attempts
-    /// may have occurred; other threads may still write concurrently.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::new(1);
-    /// assert_eq!(counter.try_dec(), Some(0));
-    /// assert_eq!(counter.try_dec(), None);
-    /// ```
-    #[inline]
-    pub fn try_dec(&self) -> Option<usize> {
-        self.try_sub(1)
-    }
-
-    /// Subtracts `delta` from the counter and returns the new value.
+    /// Adds `delta` and returns the value committed by this operation.
     ///
     /// # Parameters
     ///
-    /// * `delta` - The amount to subtract.
+    /// * `delta` - The increment to add.
     ///
     /// # Returns
     ///
-    /// The counter value after the subtraction.
+    /// The committed new count.
     ///
     /// # Panics
     ///
-    /// Panics if the subtraction would make the counter negative.
+    /// Panics if addition exceeds `usize::MAX`; no update is committed by this
+    /// call. The checked weak-CAS loop may retry after a spurious failure or
+    /// contention.
+    pub fn add(&self, delta: usize) -> usize {
+        self.try_add(delta)
+            .unwrap_or_else(|v| panic!("atomic counter overflow at {v}"))
+    }
+
+    /// Subtracts `delta` and returns the value committed by this operation.
     ///
-    /// # Examples
+    /// # Parameters
     ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
+    /// * `delta` - The decrement to subtract.
     ///
-    /// let counter = AtomicCount::new(5);
-    /// assert_eq!(counter.sub(2), 3);
-    /// ```
-    #[inline]
+    /// # Returns
+    ///
+    /// The committed new count.
+    ///
+    /// # Panics
+    ///
+    /// Panics if subtraction would make the count negative; no update is
+    /// committed by this call. Concurrent updates are handled by retrying the
+    /// checked CAS loop.
     pub fn sub(&self, delta: usize) -> usize {
-        self.try_sub(delta).expect("atomic counter underflow")
+        self.try_sub(delta)
+            .unwrap_or_else(|v| panic!("atomic counter underflow at {v}"))
     }
 
-    /// Tries to subtract `delta` from the counter.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The amount to subtract.
+    /// Tries to increment by one and return the committed count.
     ///
     /// # Returns
     ///
-    /// `Some(new_value)` if the subtraction succeeds, or `None` if it would
-    /// make the counter negative. On `None`, this invocation did not write.
-    /// Rejection skips the CAS for that iteration, though earlier failed CAS
-    /// attempts may have occurred; other threads may still write concurrently.
+    /// `Ok(new)` after commit, or `Err(observed)` if the count is already
+    /// `usize::MAX`. Rejection performs no write. After any weak-CAS failure,
+    /// including a spurious failure, the update may retry; contention can also
+    /// cause retries. The error observation can be stale by the time this
+    /// method returns. # Errors
     ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use qubit_atomic::AtomicCount;
-    ///
-    /// let counter = AtomicCount::new(3);
-    /// assert_eq!(counter.try_sub(2), Some(1));
-    /// assert_eq!(counter.try_sub(2), None);
-    /// ```
-    #[inline]
-    pub fn try_sub(&self, delta: usize) -> Option<usize> {
-        self.try_update(|current| current.checked_sub(delta))
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
+    pub fn try_inc(&self) -> Result<usize, usize> {
+        self.rmw(RmwOrder::AcqRel).try_inc()
     }
 
-    /// Applies a checked update with synchronization semantics.
-    ///
-    /// # Type Parameters
-    ///
-    /// * `F` - An update callback that may reject the current value; it can be
-    ///   invoked repeatedly when weak CAS retries under contention.
-    ///
-    /// # Parameters
-    ///
-    /// * `update` - A function that maps the current value to the next value,
-    ///   or returns `None` to reject the update.
+    /// Tries to decrement by one and return the committed count.
     ///
     /// # Returns
     ///
-    /// `Some(new_value)` if the update succeeds, or `None` if `update`
-    /// rejects the current value. A rejected update leaves the counter
-    /// unchanged.
-    #[inline]
-    fn try_update<F>(&self, update: F) -> Option<usize>
-    where
-        F: FnMut(usize) -> Option<usize>,
-    {
-        try_update_atomic_count_with_ordering(
-            |ordering| self.inner.load(ordering),
-            |current, next, success, failure| self.inner.compare_exchange_weak(current, next, success, failure),
-            update,
-        )
+    /// `Ok(new)` after commit, or `Err(0)` when decrement would underflow.
+    /// Rejection performs no write. Weak-CAS failure, including spurious
+    /// failure, or contention can cause another attempt, and
+    /// an error observation can become stale before return.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
+    pub fn try_dec(&self) -> Result<usize, usize> {
+        self.rmw(RmwOrder::AcqRel).try_dec()
+    }
+
+    /// Tries to add `delta` without overflowing.
+    ///
+    /// # Parameters
+    ///
+    /// * `delta` - The increment to add. when accepted.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(new)` after commit or `Err(observed)` if checked addition overflows.
+    /// Rejection leaves the counter unchanged. The update may retry after any
+    /// weak-CAS failure, including spurious failure; contention can also cause
+    /// retries. # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
+    pub fn try_add(&self, delta: usize) -> Result<usize, usize> {
+        self.rmw(RmwOrder::AcqRel).try_add(delta)
+    }
+
+    /// Tries to subtract `delta` without underflowing.
+    ///
+    /// # Parameters
+    ///
+    /// * `delta` - The decrement to subtract. RMW when accepted.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(new)` after commit or `Err(observed)` if subtraction underflows.
+    /// Rejection leaves the counter unchanged. The update may retry after any
+    /// weak-CAS failure, including spurious failure; contention can also cause
+    /// retries. # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
+    pub fn try_sub(&self, delta: usize) -> Result<usize, usize> {
+        self.rmw(RmwOrder::AcqRel).try_sub(delta)
+    }
+
+    /// Increments only if the new value is at most `limit`.
+    ///
+    /// The bound is inclusive. The limit is supplied for this operation only;
+    /// it is not atomically coupled to a separate capacity value.
+    ///
+    /// # Parameters
+    ///
+    /// * `limit` - The inclusive maximum value allowed after the update.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(new)` if committed, or `Err(observed)` if the increment overflows
+    /// or exceeds the limit. Rejection does not write. Weak-CAS failure,
+    /// including spurious failure, may cause another attempt; contention can
+    /// also cause retries. # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
+    pub fn try_inc_up_to(&self, limit: usize) -> Result<usize, usize> {
+        self.try_add_up_to(1, limit)
+    }
+
+    /// Decrements only if the new value is at least `floor`.
+    ///
+    /// The floor is inclusive and checked against the result of this decrement.
+    ///
+    /// # Parameters
+    ///
+    /// * `floor` - The inclusive minimum value allowed after the update.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(new)` if committed, or `Err(observed)` if subtraction underflows or
+    /// would cross below the floor. Rejection does not write. Weak-CAS failure,
+    /// including spurious failure, may cause another attempt; contention can
+    /// also cause retries. # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
+    pub fn try_dec_down_to(&self, floor: usize) -> Result<usize, usize> {
+        self.try_sub_down_to(1, floor)
+    }
+
+    /// Adds `delta` only if the checked new value is at most `limit`.
+    ///
+    /// Both the arithmetic range and inclusive bound are checked on each CAS
+    /// attempt. Zero delta is accepted when the current value is within limit.
+    ///
+    /// # Parameters
+    ///
+    /// * `delta` - The increment to add.
+    /// * `limit` - The inclusive maximum value allowed after the update.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(new)` if committed, or `Err(observed)` if it overflows or exceeds
+    /// the limit. Failure performs no write. The successful result is derived
+    /// from the scalar operation's committed old value without reloading.
+    /// # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
+    pub fn try_add_up_to(&self, delta: usize, limit: usize) -> Result<usize, usize> {
+        self.rmw(RmwOrder::AcqRel).try_add_up_to(delta, limit)
+    }
+
+    /// Subtracts `delta` only if the checked new value is at least `floor`.
+    ///
+    /// The inclusive lower bound is evaluated against the candidate new value.
+    /// Zero delta is accepted when the current value is at least the floor.
+    ///
+    /// # Parameters
+    ///
+    /// * `delta` - The decrement to subtract.
+    /// * `floor` - The inclusive minimum value allowed after the update.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(new)` if committed, or `Err(observed)` if it underflows or falls
+    /// below the floor. Failure performs no write. Weak-CAS failure, including
+    /// spurious failure, may cause another attempt; contention can also cause
+    /// retries. The successful result is derived from the committed old value
+    /// without reload. # Errors
+    ///
+    /// Returns the observed value in `Err` when the checked update is
+    /// rejected. Rejection performs no write. The update may be retried after
+    /// any weak-CAS failure, including a spurious failure; contention can also
+    /// cause retries.
+    pub fn try_sub_down_to(&self, delta: usize, floor: usize) -> Result<usize, usize> {
+        self.rmw(RmwOrder::AcqRel).try_sub_down_to(delta, floor)
     }
 }
 
 impl Default for AtomicCount {
-    /// Creates a zero-valued atomic counter.
-    ///
-    /// # Returns
-    ///
-    /// A counter whose current value is zero.
-    #[inline]
+    /// Constructs a zero-valued counter.
     fn default() -> Self {
         Self::zero()
     }
 }
 
 impl From<usize> for AtomicCount {
-    /// Converts an initial counter value into an [`AtomicCount`].
+    /// Constructs a counter from an initial non-negative value.
     ///
     /// # Parameters
     ///
-    /// * `value` - The initial counter value.
+    /// * `value` - The candidate value supplied to the atomic operation.
     ///
     /// # Returns
     ///
     /// A counter initialized to `value`.
-    #[inline]
     fn from(value: usize) -> Self {
         Self::new(value)
     }
 }
 
 impl fmt::Debug for AtomicCount {
-    /// Formats the current counter value for debugging.
+    /// Formats one Acquire snapshot with the counter type name.
     ///
     /// # Parameters
     ///
-    /// * `f` - The formatter receiving the debug representation.
-    ///
-    /// # Returns
-    ///
-    /// A formatting result from the formatter.
-    #[inline]
+    /// * `f` - The formatter that receives this value’s representation.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AtomicCount").field("value", &self.get()).finish()
+        f.debug_struct("AtomicCount").field("value", &self.load()).finish()
     }
 }
 
 impl fmt::Display for AtomicCount {
-    /// Formats the current counter value with decimal display formatting.
+    /// Formats one Acquire snapshot as a decimal integer.
     ///
     /// # Parameters
     ///
-    /// * `f` - The formatter receiving the displayed value.
-    ///
-    /// # Returns
-    ///
-    /// A formatting result from the formatter.
-    #[inline]
+    /// * `f` - The formatter that receives this value’s representation.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.get())
+        write!(f, "{}", self.load())
     }
 }

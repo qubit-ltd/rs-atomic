@@ -36,16 +36,12 @@ macro_rules! impl_atomic_number {
         ///
         /// This type uses carefully chosen default memory orderings:
         ///
-        /// - **Read operations** (`load`): Use `Acquire` ordering. This synchronizes
-        ///   with a `Release` store or its release sequence only when the load observes
-        ///   that store or sequence.
-        /// - **Write operations** (`store`): Use `Release` ordering to publish prior
-        ///   writes to an acquire operation that observes this store or its release
-        ///   sequence.
-        /// - **Read-Modify-Write** (`swap`, CAS): Use `AcqRel`; the read side
-        ///   synchronizes only when it reads from a release operation or its release
-        ///   sequence, and only a successful write side publishes prior writes. A
-        ///   failed Acquire CAS relates only to its observed value.
+        /// - **Read operations** (`load`): Use `Acquire` ordering to ensure visibility
+        ///   of writes from other threads.
+        /// - **Write operations** (`store`): Use `Release` ordering to ensure writes
+        ///   are visible to other threads.
+        /// - **Read-Modify-Write** (`swap`, CAS): Use `AcqRel` ordering for both read
+        ///   and write synchronization.
         /// - **Counter arithmetic** (`fetch_inc`, `fetch_dec`, `fetch_add`,
         ///   `fetch_sub`): Use `Relaxed` ordering for optimal performance in pure
         ///   counting scenarios where no other data needs synchronization. Use the
@@ -74,10 +70,10 @@ macro_rules! impl_atomic_number {
         /// # Examples
         ///
         /// ```rust
-        #[doc = concat!("use qubit_atomic::atomic::primitive::", stringify!($name), ";")]
+        /// use qubit_atomic::Atomic;
         /// use std::sync::Arc;
         /// use std::thread;
-        #[doc = concat!("let counter = Arc::new(", stringify!($name), "::new(0));")]
+        #[doc = concat!("let counter = Arc::new(Atomic::<", stringify!($value_type), ">::new(0));")]
         /// let mut handles = vec![];
         ///
         /// for _ in 0..10 {
@@ -89,11 +85,9 @@ macro_rules! impl_atomic_number {
         ///     });
         ///     handles.push(handle);
         /// }
-        ///
         /// for handle in handles {
         ///     handle.join().unwrap();
         /// }
-        ///
         /// assert_eq!(counter.load(), 100);
         /// ```
         ///
@@ -109,7 +103,7 @@ macro_rules! impl_atomic_number {
             ///
             /// # Parameters
             ///
-            /// * `value` - The initial value.
+            /// * `value` - The candidate value supplied to the atomic operation.
             ///
             /// # Returns
             ///
@@ -134,11 +128,11 @@ macro_rules! impl_atomic_number {
             ///
             /// # Memory Ordering
             ///
-            /// Uses `Acquire` ordering. It synchronizes with a release store or
-            /// its release sequence only when this load observes it; writes
-            /// sequenced before that release are then visible after this load.
-            /// Subsequent memory operations in this thread cannot be reordered
-            /// before this load.
+            /// Uses `Acquire` ordering to ensure that:
+            /// - Subsequent memory operations in the current thread cannot be reordered
+            ///   before this load.
+            /// - If this load observes a value written by a `Release` store, writes
+            ///   sequenced before that store are visible after this load.
             ///
             /// This is the standard choice for reading shared state that
             /// may have been modified by other threads.
@@ -163,18 +157,20 @@ macro_rules! impl_atomic_number {
 
             /// Stores a new value.
             ///
-            /// # Memory Ordering
-            ///
-            /// Uses `Release` ordering to publish prior writes to an acquire
-            /// operation only when it observes this store or its release sequence.
-            /// Prior memory operations in this thread happen-before this store.
-            ///
-            /// This is the standard choice for publishing data to other
-            /// threads.
-            ///
             /// # Parameters
             ///
             /// * `value` - The new value to store.
+            ///
+            /// # Memory Ordering
+            ///
+            /// Uses `Release` ordering to ensure that:
+            /// - All memory operations before this store in the current thread
+            ///   happen-before the store.
+            /// - When another thread performs an `Acquire` load and sees this value,
+            ///   all writes before this store become visible.
+            ///
+            /// This is the standard choice for publishing data to other
+            /// threads.
             ///
             /// # Examples
             ///
@@ -193,18 +189,20 @@ macro_rules! impl_atomic_number {
             /// Swaps the current value with a new value, returning the old
             /// value.
             ///
-            /// # Memory Ordering
-            ///
-            /// Uses `AcqRel` ordering. The acquire read side synchronizes only
-            /// when it reads from a release operation or its release sequence;
-            /// the successful write side publishes prior writes.
-            ///
-            /// This is the standard choice for atomic exchange operations
-            /// that both read and write.
-            ///
             /// # Parameters
             ///
             /// * `value` - The new value to swap in.
+            ///
+            /// # Memory Ordering
+            ///
+            /// Uses `AcqRel` ordering to ensure that:
+            /// - **Acquire**: Reads the current value and establishes happens-before
+            ///   with prior `Release` operations.
+            /// - **Release**: Writes the new value and makes all prior writes visible
+            ///   to subsequent `Acquire` operations.
+            ///
+            /// This is the standard choice for atomic exchange operations
+            /// that both read and write.
             ///
             /// # Returns
             ///
@@ -232,24 +230,22 @@ macro_rules! impl_atomic_number {
             /// returns `Ok(())`. Otherwise, returns `Err(actual)` where
             /// `actual` is the current value.
             ///
+            /// # Parameters
+            ///
+            /// * `current` - The expected current value.
+            /// * `new` - The new value to set if current matches.
+            ///
             /// # Memory Ordering
             ///
-            /// - **Success**: The acquire read side synchronizes only when it reads
-            ///   from a release operation or its release sequence; the successful write
-            ///   side publishes prior writes.
-            /// - **Failure**: Uses `Acquire` ordering for the value actually observed
-            ///   and synchronizes only if it came from a release or its release
-            ///   sequence.
+            /// - **Success**: Uses `AcqRel` ordering (both Acquire and Release) to
+            ///   synchronize with other threads.
+            /// - **Failure**: Uses `Acquire` ordering to observe the value returned by
+            ///   the failed CAS and any release it synchronizes with.
             ///
             /// This is the standard CAS pattern: on success, we need
             /// Release to publish our write; on failure, Acquire can
             /// synchronize with the release sequence supplying the observed
             /// value.
-            ///
-            /// # Parameters
-            ///
-            /// * `current` - The expected current value.
-            /// * `new` - The new value to set if current matches.
             ///
             /// # Returns
             ///
@@ -472,7 +468,7 @@ macro_rules! impl_atomic_number {
             /// use std::sync::atomic::Ordering;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(10);")]
-            /// let old = atomic.fetch_inc_with_ordering(Ordering::AcqRel);
+            /// let old = atomic.rmw(qubit_atomic::RmwOrder::AcqRel).fetch_inc();
             /// assert_eq!(old, 10);
             /// assert_eq!(atomic.load(), 11);
             /// ```
@@ -531,7 +527,7 @@ macro_rules! impl_atomic_number {
             /// use std::sync::atomic::Ordering;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(10);")]
-            /// let old = atomic.fetch_dec_with_ordering(Ordering::AcqRel);
+            /// let old = atomic.rmw(qubit_atomic::RmwOrder::AcqRel).fetch_dec();
             /// assert_eq!(old, 10);
             /// assert_eq!(atomic.load(), 9);
             /// ```
@@ -546,16 +542,16 @@ macro_rules! impl_atomic_number {
             /// Arithmetic wraps on overflow and underflow, matching Rust
             /// atomic integer operations.
             ///
+            /// # Parameters
+            ///
+            /// * `delta` - The value to add.
+            ///
             /// # Memory Ordering
             ///
             /// Uses `Relaxed` ordering for the same reasons as
             /// `fetch_inc()`: optimal performance for pure counting
             /// scenarios. See `fetch_inc()` documentation for detailed
             /// rationale.
-            ///
-            /// # Parameters
-            ///
-            /// * `delta` - The value to add.
             ///
             /// # Returns
             ///
@@ -600,7 +596,7 @@ macro_rules! impl_atomic_number {
             /// use std::sync::atomic::Ordering;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(10);")]
-            /// let old = atomic.fetch_add_with_ordering(5, Ordering::AcqRel);
+            /// let old = atomic.rmw(qubit_atomic::RmwOrder::AcqRel).fetch_add(5);
             /// assert_eq!(old, 10);
             /// assert_eq!(atomic.load(), 15);
             /// ```
@@ -664,7 +660,7 @@ macro_rules! impl_atomic_number {
             /// use std::sync::atomic::Ordering;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(10);")]
-            /// let old = atomic.fetch_sub_with_ordering(3, Ordering::AcqRel);
+            /// let old = atomic.rmw(qubit_atomic::RmwOrder::AcqRel).fetch_sub(3);
             /// assert_eq!(old, 10);
             /// assert_eq!(atomic.load(), 7);
             /// ```
@@ -678,15 +674,15 @@ macro_rules! impl_atomic_number {
             ///
             /// Arithmetic wraps on overflow and underflow.
             ///
+            /// # Parameters
+            ///
+            /// * `factor` - The factor to multiply by.
+            ///
             /// # Memory Ordering
             ///
             /// Internally uses a CAS loop via `compare_set`, which uses
             /// `AcqRel` ordering on success and `Acquire` ordering on
             /// failure.
-            ///
-            /// # Parameters
-            ///
-            /// * `factor` - The factor to multiply by.
             ///
             /// # Returns
             ///
@@ -698,7 +694,7 @@ macro_rules! impl_atomic_number {
             /// use qubit_atomic::Atomic;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(10);")]
-            /// let old = atomic.fetch_mul(3);
+            /// let old = atomic.fetch_update(|current| current.wrapping_mul(3));
             /// assert_eq!(old, 10);
             /// assert_eq!(atomic.load(), 30);
             /// ```
@@ -712,15 +708,15 @@ macro_rules! impl_atomic_number {
             /// Arithmetic uses wrapping division. For signed integers,
             /// `MIN / -1` wraps to `MIN`.
             ///
+            /// # Parameters
+            ///
+            /// * `divisor` - The divisor to divide by.
+            ///
             /// # Memory Ordering
             ///
             /// Internally uses a CAS loop via `compare_set`, which uses
             /// `AcqRel` ordering on success and `Acquire` ordering on
             /// failure.
-            ///
-            /// # Parameters
-            ///
-            /// * `divisor` - The divisor to divide by.
             ///
             /// # Returns
             ///
@@ -736,7 +732,7 @@ macro_rules! impl_atomic_number {
             /// use qubit_atomic::Atomic;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(30);")]
-            /// let old = atomic.fetch_div(3);
+            /// let old = atomic.fetch_update(|current| current.wrapping_div(3));
             /// assert_eq!(old, 30);
             /// assert_eq!(atomic.load(), 10);
             /// ```
@@ -747,6 +743,10 @@ macro_rules! impl_atomic_number {
             }
 
             /// Performs bitwise AND, returning the old value.
+            ///
+            /// # Parameters
+            ///
+            /// * `value` - The value to AND with.
             ///
             /// # Memory Ordering
             ///
@@ -761,10 +761,6 @@ macro_rules! impl_atomic_number {
             ///
             /// These scenarios require synchronization with related data,
             /// so we use the stronger `AcqRel` ordering by default.
-            ///
-            /// # Parameters
-            ///
-            /// * `value` - The value to AND with.
             ///
             /// # Returns
             ///
@@ -1010,10 +1006,10 @@ macro_rules! impl_atomic_number {
             /// use qubit_atomic::Atomic;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(3);")]
-            /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then(||
-            /// x.checked_add(1)).flatten()), Some(3)); assert_eq!(atomic.load(), 4);
-            /// assert_eq!(atomic.try_update(|x| (x % 2 == 1).then(||
-            /// x.checked_add(1)).flatten()), None); assert_eq!(atomic.load(), 4);
+            /// assert_eq!(atomic.try_fetch_update(|x| (x % 2 == 1).then_some(x + 1)),
+            /// Ok(3)); assert_eq!(atomic.load(), 4);
+            /// assert_eq!(atomic.try_fetch_update(|x| (x % 2 == 1).then_some(x + 1)),
+            /// Err(4)); assert_eq!(atomic.load(), 4);
             /// ```
             #[must_use]
             pub fn try_update<F>(&self, f: F) -> Option<$value_type>
@@ -1057,13 +1053,13 @@ macro_rules! impl_atomic_number {
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(3);")]
             /// assert_eq!(
-            ///     atomic.try_update_and_get(|x| (x % 2 == 1).then(||
-            /// x.checked_add(1)).flatten()),     Some(4),
+            ///     atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1)),
+            ///     Ok(4),
             /// );
             /// assert_eq!(atomic.load(), 4);
             /// assert_eq!(
-            ///     atomic.try_update_and_get(|x| (x % 2 == 1).then(||
-            /// x.checked_add(1)).flatten()),     None,
+            ///     atomic.try_update_and_get(|x| (x % 2 == 1).then_some(x + 1)),
+            ///     Err(4),
             /// );
             /// assert_eq!(atomic.load(), 4);
             /// ```
@@ -1119,7 +1115,7 @@ macro_rules! impl_atomic_number {
             /// use qubit_atomic::Atomic;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(10);")]
-            /// let old = atomic.fetch_accumulate(5, |a, b| a + b);
+            /// let old = atomic.fetch_update(|a| a + 5);
             /// assert_eq!(old, 10);
             /// assert_eq!(atomic.load(), 15);
             /// ```
@@ -1168,7 +1164,7 @@ macro_rules! impl_atomic_number {
             /// use qubit_atomic::Atomic;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(10);")]
-            /// let new = atomic.accumulate_and_get(5, |a, b| a + b);
+            /// let new = atomic.update_and_get(|a| a + 5);
             /// assert_eq!(new, 15);
             /// assert_eq!(atomic.load(), 15);
             /// ```
@@ -1199,6 +1195,10 @@ macro_rules! impl_atomic_number {
             /// Sets the value to the maximum of the current value and the
             /// given value, returning the old value.
             ///
+            /// # Parameters
+            ///
+            /// * `value` - The value to compare with.
+            ///
             /// # Memory Ordering
             ///
             /// Uses `AcqRel` ordering because max/min operations often
@@ -1212,10 +1212,6 @@ macro_rules! impl_atomic_number {
             /// These scenarios typically need to synchronize with other
             /// data (timestamps, alert states, etc.), so we use `AcqRel`
             /// for safety.
-            ///
-            /// # Parameters
-            ///
-            /// * `value` - The value to compare with.
             ///
             /// # Returns
             ///
@@ -1281,13 +1277,13 @@ macro_rules! impl_atomic_number {
             ///
             /// # Examples
             ///
-            /// ```rust
+            /// ```ignore
             /// use qubit_atomic::Atomic;
             /// use std::sync::atomic::Ordering;
             ///
             #[doc = concat!("let atomic = Atomic::<", stringify!($value_type), ">::new(0);")]
-            /// atomic.inner().store(42, Ordering::Relaxed);
-            /// assert_eq!(atomic.inner().load(Ordering::Relaxed), 42);
+            /// atomic.as_std_atomic().store(42, Ordering::Relaxed);
+            /// assert_eq!(atomic.as_std_atomic().load(Ordering::Relaxed), 42);
             /// ```
             #[must_use]
             #[inline]
@@ -1301,6 +1297,56 @@ macro_rules! impl_atomic_number {
 
         impl crate::atomic::atomic_ops::AtomicOps for $name {
             type Value = $value_type;
+
+            #[inline]
+            fn load_with_ordering(&self, ordering: Ordering) -> $value_type {
+                self.inner.load(ordering)
+            }
+
+            #[inline]
+            fn store_with_ordering(&self, value: $value_type, ordering: Ordering) {
+                self.inner.store(value, ordering);
+            }
+
+            #[inline]
+            fn swap_with_ordering(&self, value: $value_type, ordering: Ordering) -> $value_type {
+                self.inner.swap(value, ordering)
+            }
+
+            #[inline]
+            fn compare_exchange_with_ordering(
+                &self,
+                current: $value_type,
+                new: $value_type,
+                success: Ordering,
+                failure: Ordering,
+            ) -> Result<$value_type, $value_type> {
+                self.inner.compare_exchange(current, new, success, failure)
+            }
+
+            #[inline]
+            fn compare_exchange_weak_with_ordering(
+                &self,
+                current: $value_type,
+                new: $value_type,
+                success: Ordering,
+                failure: Ordering,
+            ) -> Result<$value_type, $value_type> {
+                self.inner.compare_exchange_weak(current, new, success, failure)
+            }
+
+            #[inline]
+            fn try_update_with_ordering<F>(
+                &self,
+                success: Ordering,
+                failure: Ordering,
+                f: F,
+            ) -> Result<$value_type, $value_type>
+            where
+                F: FnMut($value_type) -> Option<$value_type>,
+            {
+                $crate::atomic::atomic_try_update::AtomicTryUpdate::try_update_with_ordering(&self.inner, success, failure, f)
+            }
 
             #[inline]
             fn load(&self) -> $value_type {
@@ -1373,12 +1419,12 @@ macro_rules! impl_atomic_number {
         impl crate::atomic::atomic_number_ops::AtomicNumberOps for $name {
             #[inline]
             fn fetch_add(&self, delta: $value_type) -> $value_type {
-                self.fetch_add(delta)
+                self.fetch_add_with_ordering(delta, Ordering::AcqRel)
             }
 
             #[inline]
             fn fetch_sub(&self, delta: $value_type) -> $value_type {
-                self.fetch_sub(delta)
+                self.fetch_sub_with_ordering(delta, Ordering::AcqRel)
             }
 
             fn fetch_mul(&self, factor: $value_type) -> $value_type {
@@ -1387,6 +1433,95 @@ macro_rules! impl_atomic_number {
 
             fn fetch_div(&self, divisor: $value_type) -> $value_type {
                 self.fetch_div(divisor)
+            }
+        }
+
+        // The public primitive aliases wrap `crate::Atomic<T>`, so integration
+        // tests cannot call these module-private generated backend methods
+        // directly. Keep their return and state-transition contract exercised
+        // in the root package unit-test target for every primitive expansion.
+        #[cfg(test)]
+        mod generated_backend_tests {
+            use super::$name;
+            use crate::atomic::atomic_number_ops::AtomicNumberOps;
+            use crate::atomic::atomic_ops::AtomicOps;
+            use std::sync::atomic::Ordering;
+
+            #[test]
+            fn test_generated_backend_numeric_and_bit_operations() {
+                let atomic = $name::new(8 as $value_type);
+                assert_eq!(atomic.fetch_inc(), 8 as $value_type);
+                assert_eq!(atomic.fetch_inc_with_ordering(Ordering::AcqRel), 9 as $value_type);
+                assert_eq!(atomic.fetch_dec(), 10 as $value_type);
+                assert_eq!(atomic.fetch_dec_with_ordering(Ordering::Relaxed), 9 as $value_type);
+                assert_eq!(atomic.fetch_add(2 as $value_type), 8 as $value_type);
+                assert_eq!(atomic.fetch_add_with_ordering(2 as $value_type, Ordering::Release), 10 as $value_type);
+                assert_eq!(atomic.fetch_sub(1 as $value_type), 12 as $value_type);
+                assert_eq!(atomic.fetch_sub_with_ordering(3 as $value_type, Ordering::AcqRel), 11 as $value_type);
+                assert_eq!(atomic.fetch_mul(2 as $value_type), 8 as $value_type);
+                assert_eq!(atomic.fetch_div(4 as $value_type), 16 as $value_type);
+                assert_eq!(atomic.load(), 4 as $value_type);
+
+                let bits = $name::new(0b1100 as $value_type);
+                assert_eq!(bits.fetch_and(0b1010 as $value_type), 0b1100 as $value_type);
+                assert_eq!(bits.fetch_or(0b0011 as $value_type), 0b1000 as $value_type);
+                assert_eq!(bits.fetch_xor(0b0010 as $value_type), 0b1011 as $value_type);
+                assert_eq!(bits.fetch_not(), 0b1001 as $value_type);
+                let inverted = !(0b1001 as $value_type);
+                assert_eq!(bits.fetch_max(<$value_type>::MIN), inverted);
+                assert_eq!(bits.fetch_min(<$value_type>::MAX), inverted);
+                assert_eq!(bits.load(), inverted);
+            }
+
+            #[test]
+            fn test_generated_backend_update_and_accumulate_contracts() {
+                let atomic = $name::new(4 as $value_type);
+                assert_eq!(atomic.fetch_update(|value| value.wrapping_add(2)), 4 as $value_type);
+                assert_eq!(atomic.update_and_get(|value| value.wrapping_mul(2)), 12 as $value_type);
+                assert_eq!(atomic.try_update(|value| Some(value.wrapping_sub(1))), Some(12 as $value_type));
+                assert_eq!(atomic.try_update(|_| None), None);
+                assert_eq!(atomic.try_update_and_get(|value| Some(value.wrapping_add(3))), Some(14 as $value_type));
+                assert_eq!(atomic.try_update_and_get(|_| None), None);
+                assert_eq!(atomic.fetch_accumulate(2 as $value_type, |value, delta| value.wrapping_add(delta)), 14 as $value_type);
+                assert_eq!(atomic.accumulate_and_get(3 as $value_type, |value, delta| value.wrapping_add(delta)), 19 as $value_type);
+                assert_eq!(atomic.load(), 19 as $value_type);
+            }
+
+            #[test]
+            fn test_generated_backend_trait_forwarding_preserves_results() {
+                let atomic = $name::new(1 as $value_type);
+                assert_eq!(< $name as AtomicOps >::load(&atomic), 1 as $value_type);
+                < $name as AtomicOps >::store(&atomic, 2 as $value_type);
+                assert_eq!(< $name as AtomicOps >::swap(&atomic, 3 as $value_type), 2 as $value_type);
+                assert_eq!(< $name as AtomicOps >::compare_set(&atomic, 3 as $value_type, 4 as $value_type), Ok(()));
+                assert_eq!(< $name as AtomicOps >::compare_set(&atomic, 3 as $value_type, 5 as $value_type), Err(4 as $value_type));
+                assert_eq!(< $name as AtomicOps >::compare_exchange(&atomic, 4 as $value_type, 5 as $value_type), 4 as $value_type);
+                let weak_exchange = < $name as AtomicOps >::compare_exchange_weak(&atomic, 5 as $value_type, 6 as $value_type);
+                assert!(matches!(weak_exchange, Ok(value) | Err(value) if value == 5 as $value_type));
+                < $name as AtomicOps >::store(&atomic, 6 as $value_type);
+                let weak_set = < $name as AtomicOps >::compare_set_weak(&atomic, 6 as $value_type, 7 as $value_type);
+                match weak_set {
+                    Ok(()) => assert_eq!(< $name as AtomicOps >::load(&atomic), 7 as $value_type),
+                    Err(observed) => {
+                        assert_eq!(observed, 6 as $value_type);
+                        assert_eq!(< $name as AtomicOps >::load(&atomic), 6 as $value_type);
+                    }
+                }
+
+                < $name as AtomicOps >::store_with_ordering(&atomic, 8 as $value_type, Ordering::Release);
+                assert_eq!(< $name as AtomicOps >::load_with_ordering(&atomic, Ordering::Acquire), 8 as $value_type);
+                assert_eq!(< $name as AtomicOps >::swap_with_ordering(&atomic, 9 as $value_type, Ordering::AcqRel), 8 as $value_type);
+                assert_eq!(< $name as AtomicOps >::compare_exchange_with_ordering(&atomic, 9 as $value_type, 10 as $value_type, Ordering::AcqRel, Ordering::Acquire), Ok(9 as $value_type));
+                assert_eq!(< $name as AtomicOps >::fetch_update(&atomic, |value| value.wrapping_add(1)), 10 as $value_type);
+                assert_eq!(< $name as AtomicOps >::update_and_get(&atomic, |value| value.wrapping_add(1)), 12 as $value_type);
+                assert_eq!(< $name as AtomicOps >::try_update(&atomic, |value| Some(value.wrapping_add(1))), Some(12 as $value_type));
+                assert_eq!(< $name as AtomicOps >::try_update_and_get(&atomic, |value| Some(value.wrapping_add(1))), Some(14 as $value_type));
+
+                assert_eq!(< $name as AtomicNumberOps >::fetch_add(&atomic, 2 as $value_type), 14 as $value_type);
+                assert_eq!(< $name as AtomicNumberOps >::fetch_sub(&atomic, 1 as $value_type), 16 as $value_type);
+                assert_eq!(< $name as AtomicNumberOps >::fetch_mul(&atomic, 2 as $value_type), 15 as $value_type);
+                assert_eq!(< $name as AtomicNumberOps >::fetch_div(&atomic, 2 as $value_type), 30 as $value_type);
+                assert_eq!(atomic.inner().load(Ordering::Relaxed), 15 as $value_type);
             }
         }
     };

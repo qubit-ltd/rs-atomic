@@ -7,7 +7,6 @@
 // =============================================================================
 
 use std::cell::Cell;
-use std::sync::atomic::Ordering;
 
 use qubit_atomic::Atomic;
 
@@ -136,46 +135,49 @@ fn test_update_and_get_retry_paths() {
 fn test_try_update_success_and_reject_paths() {
     let bool_atomic = Atomic::<bool>::new(false);
     assert_eq!(
-        bool_atomic.try_update(|current| (!current).then_some(true)),
-        Some(false),
+        bool_atomic.try_fetch_update(|current| (!current).then_some(true)),
+        Ok(false),
     );
     assert!(bool_atomic.load());
-    assert_eq!(bool_atomic.try_update(|current| (!current).then_some(true)), None,);
+    assert_eq!(
+        bool_atomic.try_fetch_update(|current| (!current).then_some(true)),
+        Err(true),
+    );
     assert!(bool_atomic.load());
 
     let int_atomic = Atomic::<i32>::new(3);
     assert_eq!(
-        int_atomic.try_update(|current| (current % 2 == 1).then_some(current + 1)),
-        Some(3),
+        int_atomic.try_fetch_update(|current| (current % 2 == 1).then_some(current + 1)),
+        Ok(3),
     );
     assert_eq!(int_atomic.load(), 4);
     assert_eq!(
-        int_atomic.try_update(|current| (current % 2 == 1).then_some(current + 1)),
-        None,
+        int_atomic.try_fetch_update(|current| (current % 2 == 1).then_some(current + 1)),
+        Err(4),
     );
     assert_eq!(int_atomic.load(), 4);
 
     let float_atomic = Atomic::<f32>::new(1.5);
     assert_eq!(
-        float_atomic.try_update(|current| (current > 0.0).then_some(current * 2.0)),
-        Some(1.5),
+        float_atomic.try_fetch_update(|current| (current > 0.0).then_some(current * 2.0)),
+        Ok(1.5),
     );
     assert_eq!(float_atomic.load(), 3.0);
     assert_eq!(
-        float_atomic.try_update(|current| (current < 0.0).then_some(current * 2.0)),
-        None,
+        float_atomic.try_fetch_update(|current| (current < 0.0).then_some(current * 2.0)),
+        Err(3.0),
     );
     assert_eq!(float_atomic.load(), 3.0);
 
     let double_atomic = Atomic::<f64>::new(1.5);
     assert_eq!(
-        double_atomic.try_update(|current| (current > 0.0).then_some(current * 2.0)),
-        Some(1.5),
+        double_atomic.try_fetch_update(|current| (current > 0.0).then_some(current * 2.0)),
+        Ok(1.5),
     );
     assert_eq!(double_atomic.load(), 3.0);
     assert_eq!(
-        double_atomic.try_update(|current| (current < 0.0).then_some(current * 2.0)),
-        None,
+        double_atomic.try_fetch_update(|current| (current < 0.0).then_some(current * 2.0)),
+        Err(3.0),
     );
     assert_eq!(double_atomic.load(), 3.0);
 }
@@ -185,48 +187,48 @@ fn test_try_update_and_get_success_and_reject_paths() {
     let bool_atomic = Atomic::<bool>::new(false);
     assert_eq!(
         bool_atomic.try_update_and_get(|current| (!current).then_some(true)),
-        Some(true),
+        Ok(true),
     );
     assert!(bool_atomic.load());
     assert_eq!(
         bool_atomic.try_update_and_get(|current| (!current).then_some(true)),
-        None,
+        Err(true),
     );
     assert!(bool_atomic.load());
 
     let int_atomic = Atomic::<i32>::new(3);
     assert_eq!(
         int_atomic.try_update_and_get(|current| (current % 2 == 1).then_some(current + 1)),
-        Some(4),
+        Ok(4),
     );
     assert_eq!(int_atomic.load(), 4);
     assert_eq!(
         int_atomic.try_update_and_get(|current| (current % 2 == 1).then_some(current + 1)),
-        None,
+        Err(4),
     );
     assert_eq!(int_atomic.load(), 4);
 
     let float_atomic = Atomic::<f32>::new(1.5);
     assert_eq!(
         float_atomic.try_update_and_get(|current| (current > 0.0).then_some(current * 2.0)),
-        Some(3.0),
+        Ok(3.0),
     );
     assert_eq!(float_atomic.load(), 3.0);
     assert_eq!(
         float_atomic.try_update_and_get(|current| (current < 0.0).then_some(current * 2.0)),
-        None,
+        Err(3.0),
     );
     assert_eq!(float_atomic.load(), 3.0);
 
     let double_atomic = Atomic::<f64>::new(1.5);
     assert_eq!(
         double_atomic.try_update_and_get(|current| (current > 0.0).then_some(current * 2.0)),
-        Some(3.0),
+        Ok(3.0),
     );
     assert_eq!(double_atomic.load(), 3.0);
     assert_eq!(
         double_atomic.try_update_and_get(|current| (current < 0.0).then_some(current * 2.0)),
-        None,
+        Err(3.0),
     );
     assert_eq!(double_atomic.load(), 3.0);
 }
@@ -235,46 +237,46 @@ fn test_try_update_and_get_success_and_reject_paths() {
 fn test_try_update_retry_paths() {
     let bool_atomic = Atomic::<bool>::new(false);
     let bool_raced = Cell::new(false);
-    let bool_old = bool_atomic.try_update(|current| {
+    let bool_old = bool_atomic.try_fetch_update(|current| {
         if !bool_raced.replace(true) {
             bool_atomic.store(!current);
         }
         Some(!current)
     });
-    assert_eq!(bool_old, Some(true));
+    assert_eq!(bool_old, Ok(true));
     assert!(!bool_atomic.load());
 
     let int_atomic = Atomic::<i32>::new(1);
     let int_raced = Cell::new(false);
-    let int_old = int_atomic.try_update(|current| {
+    let int_old = int_atomic.try_fetch_update(|current| {
         if !int_raced.replace(true) {
             int_atomic.store(current + 10);
         }
         Some(current * 2)
     });
-    assert_eq!(int_old, Some(11));
+    assert_eq!(int_old, Ok(11));
     assert_eq!(int_atomic.load(), 22);
 
     let float_atomic = Atomic::<f32>::new(1.0);
     let float_raced = Cell::new(false);
-    let float_old = float_atomic.try_update(|current| {
+    let float_old = float_atomic.try_fetch_update(|current| {
         if !float_raced.replace(true) {
             float_atomic.store(current + 10.0);
         }
         Some(current * 2.0)
     });
-    assert_eq!(float_old, Some(11.0));
+    assert_eq!(float_old, Ok(11.0));
     assert_eq!(float_atomic.load(), 22.0);
 
     let double_atomic = Atomic::<f64>::new(1.0);
     let double_raced = Cell::new(false);
-    let double_old = double_atomic.try_update(|current| {
+    let double_old = double_atomic.try_fetch_update(|current| {
         if !double_raced.replace(true) {
             double_atomic.store(current + 10.0);
         }
         Some(current * 2.0)
     });
-    assert_eq!(double_old, Some(11.0));
+    assert_eq!(double_old, Ok(11.0));
     assert_eq!(double_atomic.load(), 22.0);
 }
 
@@ -288,7 +290,7 @@ fn test_try_update_and_get_retry_paths() {
         }
         Some(!current)
     });
-    assert_eq!(bool_new, Some(false));
+    assert_eq!(bool_new, Ok(false));
     assert!(!bool_atomic.load());
 
     let int_atomic = Atomic::<i32>::new(1);
@@ -299,7 +301,7 @@ fn test_try_update_and_get_retry_paths() {
         }
         Some(current * 2)
     });
-    assert_eq!(int_new, Some(22));
+    assert_eq!(int_new, Ok(22));
     assert_eq!(int_atomic.load(), 22);
 
     let float_atomic = Atomic::<f32>::new(1.0);
@@ -310,7 +312,7 @@ fn test_try_update_and_get_retry_paths() {
         }
         Some(current * 2.0)
     });
-    assert_eq!(float_new, Some(22.0));
+    assert_eq!(float_new, Ok(22.0));
     assert_eq!(float_atomic.load(), 22.0);
 
     let double_atomic = Atomic::<f64>::new(1.0);
@@ -321,7 +323,7 @@ fn test_try_update_and_get_retry_paths() {
         }
         Some(current * 2.0)
     });
-    assert_eq!(double_new, Some(22.0));
+    assert_eq!(double_new, Ok(22.0));
     assert_eq!(double_atomic.load(), 22.0);
 }
 
@@ -340,18 +342,18 @@ macro_rules! assert_retry_then_reject {
         });
 
         assert_eq!(history, [$initial, $raced]);
-        assert_eq!(result, None);
+        assert_eq!(result, Err($raced));
         assert_eq!(atomic.load(), $raced);
     }};
 }
 
 #[test]
 fn test_try_update_retry_then_reject() {
-    assert_retry_then_reject!(try_update, i32, 1, 7, 2);
-    assert_retry_then_reject!(try_update, u128, 1, 7, 2);
-    assert_retry_then_reject!(try_update, bool, false, true, true);
-    assert_retry_then_reject!(try_update, f32, 1.0, 7.0, 2.0);
-    assert_retry_then_reject!(try_update, f64, 1.0, 7.0, 2.0);
+    assert_retry_then_reject!(try_fetch_update, i32, 1, 7, 2);
+    assert_retry_then_reject!(try_fetch_update, u128, 1, 7, 2);
+    assert_retry_then_reject!(try_fetch_update, bool, false, true, true);
+    assert_retry_then_reject!(try_fetch_update, f32, 1.0, 7.0, 2.0);
+    assert_retry_then_reject!(try_fetch_update, f64, 1.0, 7.0, 2.0);
 }
 
 #[test]
@@ -390,11 +392,11 @@ fn test_update_closures_accept_fn_mut() {
     {
         let atomic = Atomic::<i32>::new(1);
         let mut calls = 0;
-        let old = atomic.try_update(|current| {
+        let old = atomic.try_fetch_update(|current| {
             calls += 1;
             Some(current + 1)
         });
-        assert_eq!(old, Some(1), "try_update must return the documented value");
+        assert_eq!(old, Ok(1), "try_fetch_update must return the documented value");
         assert_eq!(atomic.load(), 2, "try_update must commit the candidate");
         assert!(calls >= 1, "try_update must invoke the FnMut closure");
     }
@@ -405,16 +407,16 @@ fn test_update_closures_accept_fn_mut() {
             calls += 1;
             Some(current + 1)
         });
-        assert_eq!(new, Some(2), "try_update_and_get must return the documented value");
+        assert_eq!(new, Ok(2), "try_update_and_get must return the documented value");
         assert_eq!(atomic.load(), 2, "try_update_and_get must commit the candidate");
         assert!(calls >= 1, "try_update_and_get must invoke the FnMut closure");
     }
     {
         let atomic = Atomic::<i32>::new(1);
         let mut calls = 0;
-        let old = atomic.fetch_accumulate(2, |current, value| {
+        let old = atomic.fetch_update(|current| {
             calls += 1;
-            current + value
+            current + 2
         });
         assert_eq!(old, 1, "fetch_accumulate must return the documented value");
         assert_eq!(atomic.load(), 3, "fetch_accumulate must commit the candidate");
@@ -423,9 +425,9 @@ fn test_update_closures_accept_fn_mut() {
     {
         let atomic = Atomic::<i32>::new(1);
         let mut calls = 0;
-        let new = atomic.accumulate_and_get(2, |current, value| {
+        let new = atomic.update_and_get(|current| {
             calls += 1;
-            current + value
+            current + 2
         });
         assert_eq!(new, 3, "accumulate_and_get must return the documented value");
         assert_eq!(atomic.load(), 3, "accumulate_and_get must commit the candidate");
@@ -462,8 +464,87 @@ fn test_f64_compare_exchange_uses_raw_bits() {
 #[test]
 fn test_inner_backends() {
     let flag = Atomic::<bool>::new(false);
-    assert!(!flag.inner().load(Ordering::Acquire));
+    assert!(!flag.as_std_atomic().load(std::sync::atomic::Ordering::Acquire));
 
     let number = Atomic::<i32>::new(42);
-    assert_eq!(number.inner().load(Ordering::Acquire), 42);
+    assert_eq!(number.as_std_atomic().load(std::sync::atomic::Ordering::Acquire), 42);
+}
+
+#[test]
+fn test_update_returns_only_committed_result() {
+    let x = Atomic::new(3_u64);
+    let mut first = true;
+    let result = x.try_update_with(|v| {
+        if first {
+            first = false;
+            x.store(8);
+        }
+        Ok::<_, ()>((v + 1, v..v + 1))
+    });
+    assert_eq!(result, Ok(8..9));
+    assert_eq!(x.try_fetch_update(|_| None), Err(9));
+    assert_eq!(x.try_update_and_get(|v| v.checked_add(1)), Ok(10));
+}
+
+#[test]
+fn test_update_with_rejects_without_committing() {
+    let atomic = Atomic::<u64>::new(5);
+    let result = atomic.try_update_with(|value| Err::<(u64, String), _>(format!("rejected {value}")));
+    assert_eq!(result, Err("rejected 5".to_owned()));
+    assert_eq!(atomic.load(), 5);
+}
+
+#[test]
+fn test_update_with_returns_non_copy_result_and_error() {
+    let atomic = Atomic::<u64>::new(5);
+    let result = atomic.try_update_with(|value| Ok::<_, String>((value + 1, vec![value, value + 1])));
+    assert_eq!(result, Ok(vec![5, 6]));
+    assert_eq!(atomic.load(), 6);
+
+    let error = atomic.try_update_with(|value| Err::<(u64, Vec<u64>), _>(vec![value]));
+    assert_eq!(error, Err(vec![6]));
+    assert_eq!(atomic.load(), 6);
+}
+
+#[test]
+fn test_update_with_commits_equal_candidate() {
+    let atomic = Atomic::<u64>::new(7);
+    let result = atomic.try_update_with(|value| Ok::<_, ()>((value, value.to_string())));
+    assert_eq!(result, Ok("7".to_owned()));
+    assert_eq!(atomic.load(), 7);
+}
+
+#[test]
+fn test_update_with_panic_does_not_commit_candidate() {
+    let atomic = Atomic::<u64>::new(7);
+    let panic = std::panic::catch_unwind(|| {
+        let _ = atomic.try_update_with(|_| -> Result<(u64, ()), ()> { panic!("callback panic") });
+    });
+    assert!(panic.is_err());
+    assert_eq!(atomic.load(), 7);
+}
+
+#[test]
+fn test_update_with_preserves_committed_float_bits() {
+    let atomic = Atomic::<f64>::new(1.0);
+    let candidate = f64::from_bits(0x7ff8_0000_0000_0042);
+    let result = atomic.try_update_with(|value| Ok::<_, ()>((candidate, value.to_bits())));
+    assert_eq!(result, Ok(1.0f64.to_bits()));
+    assert_eq!(atomic.load().to_bits(), candidate.to_bits());
+}
+
+#[test]
+fn test_rmw_update_methods_use_view_ordering() {
+    let atomic = Atomic::<u64>::new(1);
+    assert_eq!(atomic.relaxed().fetch_update(|value| value + 1), 1);
+    assert_eq!(atomic.seq_cst().update_and_get(|value| value + 1), 3);
+    assert_eq!(atomic.rmw(qubit_atomic::RmwOrder::AcqRel).try_fetch_update(Some), Ok(3));
+    assert_eq!(atomic.relaxed().try_update_and_get(|value| Some(value + 1)), Ok(4));
+    assert_eq!(
+        atomic
+            .seq_cst()
+            .try_update_with(|value| Ok::<_, ()>((value + 1, value))),
+        Ok(4)
+    );
+    assert_eq!(atomic.load(), 5);
 }

@@ -37,7 +37,7 @@ pub trait AtomicNumberOps: AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The value to add.
+    /// * `delta` - The increment to add.
     ///
     /// # Returns
     ///
@@ -53,7 +53,7 @@ pub trait AtomicNumberOps: AtomicOps {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The value to subtract.
+    /// * `delta` - The decrement to subtract.
     ///
     /// # Returns
     ///

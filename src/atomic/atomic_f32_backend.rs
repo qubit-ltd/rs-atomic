@@ -24,29 +24,20 @@ use crate::atomic::atomic_ops::AtomicOps;
 ///
 /// # Memory Ordering Strategy
 ///
-/// Loads and stores use `Acquire` and `Release`, respectively. Swaps and CAS
-/// use `AcqRel` on success and `Acquire` on failure. Their acquire read sides
-/// synchronize only when they observe a corresponding release store or release
-/// sequence; only successful RMWs have a release write side. Failed Acquire CAS
-/// operations relate only to the value they actually observe. CAS-based
-/// floating-point arithmetic and updates use the same success/failure pair.
-/// Integer counter add/sub/inc/dec operations instead default to `Relaxed`.
+/// This type uses the same memory ordering strategy as atomic integers:
 ///
-/// - **Read operations** (`load`): Use `Acquire` ordering. This synchronizes
-///   with a `Release` store or its release sequence only when the load observes
-///   that store or sequence.
+/// - **Read operations** (`load`): Use `Acquire` ordering to ensure visibility
+///   of prior writes from other threads.
 ///
-/// - **Write operations** (`store`): Use `Release` ordering to publish prior
-///   writes to an acquire operation only when it observes this store or its
-///   release sequence.
+/// - **Write operations** (`store`): Use `Release` ordering to ensure
+///   visibility of prior writes to other threads.
 ///
-/// - **Read-Modify-Write operations** use `AcqRel` on success and `Acquire` on
-///   failure. The acquire read side synchronizes only when it observes a
-///   release operation or its release sequence; only a successful write side
-///   publishes prior writes. A failed Acquire CAS relates only to its observed
-///   value.
-/// - **CAS-based arithmetic** uses `AcqRel` on successful updates and `Acquire`
-///   on failed attempts, with the same conditional synchronization.
+/// - **Read-Modify-Write operations** (`swap`, `compare_set`): Use `AcqRel`
+///   ordering for full synchronization.
+///
+/// - **CAS-based arithmetic** (`fetch_add`, `fetch_sub`, etc.): Use `AcqRel` on
+///   success and `Acquire` on failure within the CAS loop. The loop ensures
+///   eventual consistency.
 ///
 /// # Implementation Details
 ///
@@ -88,7 +79,6 @@ use crate::atomic::atomic_ops::AtomicOps;
 ///     });
 ///     handles.push(handle);
 /// }
-///
 /// for handle in handles {
 ///     handle.join().unwrap();
 /// }
@@ -98,12 +88,12 @@ use crate::atomic::atomic_ops::AtomicOps;
 /// assert!((result - 100.0).abs() < 0.01);
 /// ```
 #[repr(transparent)]
-pub struct AtomicF32 {
+pub struct AtomicF32Backend {
     /// Raw-bit atomic storage for the `f32` value.
     inner: AtomicU32,
 }
 
-impl AtomicF32 {
+impl AtomicF32Backend {
     /// Creates a new atomic floating point number.
     ///
     /// # Parameters
@@ -134,10 +124,9 @@ impl AtomicF32 {
     ///
     /// # Memory Ordering
     ///
-    /// Uses `Acquire` ordering on the underlying `AtomicU32`. It synchronizes
-    /// with a release store or its release sequence only when this load
-    /// observes it; writes sequenced before that release are then visible after
-    /// this load.
+    /// Uses `Acquire` ordering on the underlying `AtomicU32`. This ensures
+    /// that all writes from other threads that happened before a `Release`
+    /// store are visible after this load.
     ///
     /// # Returns
     ///
@@ -159,14 +148,15 @@ impl AtomicF32 {
 
     /// Sets a new value.
     ///
-    /// # Memory Ordering
-    ///
-    /// Uses `Release` ordering to publish prior writes to an acquire operation
-    /// only when it observes this store or its release sequence.
-    ///
     /// # Parameters
     ///
     /// * `value` - The new value to set.
+    ///
+    /// # Memory Ordering
+    ///
+    /// Uses `Release` ordering on the underlying `AtomicU32`. This ensures
+    /// that all prior writes in this thread are visible to other threads
+    /// that perform an `Acquire` load.
     ///
     /// # Examples
     ///
@@ -184,15 +174,14 @@ impl AtomicF32 {
 
     /// Swaps the current value with a new value, returning the old value.
     ///
-    /// # Memory Ordering
-    ///
-    /// Uses `AcqRel` ordering on the underlying `AtomicU32`. Its acquire read
-    /// side synchronizes only when it reads from a release operation or its
-    /// release sequence; its successful write side publishes prior writes.
-    ///
     /// # Parameters
     ///
     /// * `value` - The new value to swap in.
+    ///
+    /// # Memory Ordering
+    ///
+    /// Uses `AcqRel` ordering on the underlying `AtomicU32`. This provides
+    /// full synchronization for this read-modify-write operation.
     ///
     /// # Returns
     ///
@@ -220,24 +209,20 @@ impl AtomicF32 {
     /// `Ok(())`. Otherwise, returns `Err(actual)` where `actual` is the
     /// current value.
     ///
-    /// A strong CAS compares the exact raw bits from `to_bits()`, not
-    /// `PartialEq`: positive and negative zero differ, and NaN payloads must
-    /// match. Weak CAS may fail spuriously even when the bits match; determine
-    /// success from its `Result`.
-    ///
-    /// # Memory Ordering
-    ///
-    /// - **Success**: The acquire read side synchronizes only if it reads from
-    ///   a release operation or its release sequence; the successful write side
-    ///   publishes prior writes.
-    /// - **Failure**: Uses `Acquire` ordering for the value actually observed.
-    ///   It synchronizes only if that value came from a release operation or
-    ///   its release sequence.
+    /// Comparison uses the exact raw bit pattern produced by
+    /// [`f32::to_bits`], not [`PartialEq`].
     ///
     /// # Parameters
     ///
     /// * `current` - The expected current value.
     /// * `new` - The new value to set if current matches.
+    ///
+    /// # Memory Ordering
+    ///
+    /// - **Success**: Uses `AcqRel` ordering on the underlying `AtomicU32` to
+    ///   ensure full synchronization when the exchange succeeds.
+    /// - **Failure**: Uses `Acquire` ordering to observe the actual value
+    ///   written by another thread.
     ///
     /// # Returns
     ///
@@ -406,6 +391,10 @@ impl AtomicF32 {
 
     /// Atomically adds a value, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `delta` - The value to add.
+    ///
     /// # Memory Ordering
     ///
     /// Reuses the standard library's `AtomicU32::try_update` rather than
@@ -419,10 +408,6 @@ impl AtomicF32 {
     ///
     /// May be slow in high-contention scenarios due to the CAS loop.
     /// Consider using atomic integers if performance is critical.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The value to add.
     ///
     /// # Returns
     ///
@@ -446,6 +431,10 @@ impl AtomicF32 {
 
     /// Atomically subtracts a value, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `delta` - The value to subtract.
+    ///
     /// # Memory Ordering
     ///
     /// Reuses the standard library's `AtomicU32::try_update` rather than
@@ -453,10 +442,6 @@ impl AtomicF32 {
     /// `AcqRel`/`Acquire` orderings. It loads with `Acquire`, attempts a weak
     /// CAS, and recomputes the candidate from newly observed bits after a
     /// failed CAS. Values retain their exact bit representations.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The value to subtract.
     ///
     /// # Returns
     ///
@@ -480,15 +465,15 @@ impl AtomicF32 {
 
     /// Atomically multiplies by a factor, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `factor` - The factor to multiply by.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `AtomicU32::try_update` with `AcqRel`/`Acquire` orderings through
     /// `fetch_update`. It loads with `Acquire`, attempts a weak CAS, and
     /// retries the closure with newly observed bits after failure.
-    ///
-    /// # Parameters
-    ///
-    /// * `factor` - The factor to multiply by.
     ///
     /// # Returns
     ///
@@ -500,7 +485,7 @@ impl AtomicF32 {
     /// use qubit_atomic::atomic::primitive::AtomicF32;
     ///
     /// let atomic = AtomicF32::new(10.0);
-    /// let old = atomic.fetch_mul(2.5);
+    /// let old = atomic.fetch_update(|current| current * 2.5);
     /// assert_eq!(old, 10.0);
     /// assert_eq!(atomic.load(), 25.0);
     /// ```
@@ -512,15 +497,15 @@ impl AtomicF32 {
 
     /// Atomically divides by a divisor, returning the old value.
     ///
+    /// # Parameters
+    ///
+    /// * `divisor` - The divisor to divide by.
+    ///
     /// # Memory Ordering
     ///
     /// Uses `AtomicU32::try_update` with `AcqRel`/`Acquire` orderings through
     /// `fetch_update`. It loads with `Acquire`, attempts a weak CAS, and
     /// retries the closure with newly observed bits after failure.
-    ///
-    /// # Parameters
-    ///
-    /// * `divisor` - The divisor to divide by.
     ///
     /// # Returns
     ///
@@ -532,7 +517,7 @@ impl AtomicF32 {
     /// use qubit_atomic::atomic::primitive::AtomicF32;
     ///
     /// let atomic = AtomicF32::new(10.0);
-    /// let old = atomic.fetch_div(2.0);
+    /// let old = atomic.fetch_update(|current| current / 2.0);
     /// assert_eq!(old, 10.0);
     /// assert_eq!(atomic.load(), 5.0);
     /// ```
@@ -678,9 +663,9 @@ impl AtomicF32 {
     /// use qubit_atomic::atomic::primitive::AtomicF32;
     ///
     /// let atomic = AtomicF32::new(1.5);
-    /// assert_eq!(atomic.try_update(|x| (x > 0.0).then_some(x * 2.0)), Some(1.5));
+    /// assert_eq!(atomic.try_fetch_update(|x| (x > 0.0).then_some(x * 2.0)), Ok(1.5));
     /// assert_eq!(atomic.load(), 3.0);
-    /// assert_eq!(atomic.try_update(|x| (x < 0.0).then_some(x * 2.0)), None);
+    /// assert_eq!(atomic.try_fetch_update(|x| (x < 0.0).then_some(x * 2.0)), Err(3.0));
     /// assert_eq!(atomic.load(), 3.0);
     /// ```
     pub fn try_update<F>(&self, mut f: F) -> Option<f32>
@@ -730,12 +715,12 @@ impl AtomicF32 {
     /// let atomic = AtomicF32::new(1.5);
     /// assert_eq!(
     ///     atomic.try_update_and_get(|x| (x > 0.0).then_some(x * 2.0)),
-    ///     Some(3.0),
+    ///     Ok(3.0),
     /// );
     /// assert_eq!(atomic.load(), 3.0);
     /// assert_eq!(
     ///     atomic.try_update_and_get(|x| (x < 0.0).then_some(x * 2.0)),
-    ///     None,
+    ///     Err(3.0),
     /// );
     /// assert_eq!(atomic.load(), 3.0);
     /// ```
@@ -779,8 +764,8 @@ impl AtomicF32 {
     /// use std::sync::atomic::Ordering;
     ///
     /// let atomic = AtomicF32::new(0.0);
-    /// atomic.inner().store(3.14_f32.to_bits(), Ordering::Relaxed);
-    /// let bits = atomic.inner().load(Ordering::Relaxed);
+    /// atomic.as_std_bits().store(3.14_f32.to_bits(), Ordering::Relaxed);
+    /// let bits = atomic.as_std_bits().load(Ordering::Relaxed);
     /// assert_eq!(f32::from_bits(bits), 3.14);
     /// ```
     #[must_use]
@@ -790,9 +775,103 @@ impl AtomicF32 {
     }
 }
 
-impl AtomicOps for AtomicF32 {
+impl AtomicOps for AtomicF32Backend {
     /// The primitive value type stored by this floating-point backend.
     type Value = f32;
+
+    /// Loads the f32 value using `ordering`.
+    ///
+    /// # Parameters
+    ///
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    ///
+    /// # Returns
+    ///
+    /// The loaded f32 value.
+    #[inline]
+    fn load_with_ordering(&self, ordering: Ordering) -> f32 {
+        f32::from_bits(self.inner.load(ordering))
+    }
+
+    /// Stores `value` using `ordering`.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The value to publish into the atomic.
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    #[inline]
+    fn store_with_ordering(&self, value: f32, ordering: Ordering) {
+        self.inner.store(value.to_bits(), ordering);
+    }
+
+    /// Replaces the f32 value using `ordering` and returns its previous value.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The candidate value supplied to the atomic operation.
+    /// * `ordering` - The memory ordering applied to this backend operation.
+    ///
+    /// # Returns
+    ///
+    /// The f32 value replaced by the swap.
+    #[inline]
+    fn swap_with_ordering(&self, value: f32, ordering: Ordering) -> f32 {
+        f32::from_bits(self.inner.swap(value.to_bits(), ordering))
+    }
+
+    /// Compares the current f32 bits and conditionally installs `new`.
+    ///
+    /// # Parameters
+    ///
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
+    /// * `success` - The memory ordering used when compare-exchange commits the
+    ///   candidate.
+    /// * `failure` - The valid load ordering used when compare-exchange
+    ///   observes a different value.
+    ///
+    /// # Returns
+    ///
+    /// The previous value on success, or the observed value on failure.
+    #[inline]
+    fn compare_exchange_with_ordering(
+        &self,
+        current: f32,
+        new: f32,
+        success: Ordering,
+        failure: Ordering,
+    ) -> Result<f32, f32> {
+        self.inner
+            .compare_exchange(current.to_bits(), new.to_bits(), success, failure)
+            .map(f32::from_bits)
+            .map_err(f32::from_bits)
+    }
+
+    #[inline]
+    fn compare_exchange_weak_with_ordering(
+        &self,
+        current: f32,
+        new: f32,
+        success: Ordering,
+        failure: Ordering,
+    ) -> Result<f32, f32> {
+        self.inner
+            .compare_exchange_weak(current.to_bits(), new.to_bits(), success, failure)
+            .map(f32::from_bits)
+            .map_err(f32::from_bits)
+    }
+
+    #[inline]
+    fn try_update_with_ordering<F>(&self, success: Ordering, failure: Ordering, mut f: F) -> Result<f32, f32>
+    where
+        F: FnMut(f32) -> Option<f32>,
+    {
+        self.inner
+            .try_update(success, failure, |bits| f(f32::from_bits(bits)).map(f32::to_bits))
+            .map(f32::from_bits)
+            .map_err(f32::from_bits)
+    }
 
     /// Forwards trait loads to the acquire-ordered inherent method.
     ///
@@ -808,7 +887,7 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `value` - The value to store.
+    /// * `value` - The value to publish into the atomic.
     #[inline]
     fn store(&self, value: f32) {
         self.store(value);
@@ -818,7 +897,7 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `value` - The value to store.
+    /// * `value` - The candidate value to install atomically.
     ///
     /// # Returns
     ///
@@ -833,8 +912,9 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value, compared by its raw bits.
-    /// * `new` - The value to store if the comparison succeeds.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -853,8 +933,9 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value, compared by its raw bits.
-    /// * `new` - The value to store if the comparison succeeds.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -874,8 +955,9 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value, compared by its raw bits.
-    /// * `new` - The value to store if the comparison succeeds.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -889,8 +971,9 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `current` - The expected value, compared by its raw bits.
-    /// * `new` - The value to store if the comparison succeeds.
+    /// * `current` - The expected current value compared with the stored value.
+    /// * `new` - The candidate value to publish when the expected value
+    ///   matches.
     ///
     /// # Returns
     ///
@@ -913,8 +996,8 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `f` - A closure that receives the current value and returns a
-    ///   replacement.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange. replacement.
     ///
     /// # Returns
     ///
@@ -935,8 +1018,8 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `f` - A closure that receives the current value and returns a
-    ///   replacement.
+    /// * `f` - The callback applied to each observed value; contention may
+    ///   invoke it again after a failed compare-exchange. replacement.
     ///
     /// # Returns
     ///
@@ -957,7 +1040,8 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `f` - A closure that returns a replacement or `None` to reject it.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value.
     ///
     /// # Returns
     ///
@@ -978,7 +1062,8 @@ impl AtomicOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `f` - A closure that returns a replacement or `None` to reject it.
+    /// * `f` - The retryable callback; Some(candidate) attempts a commit and
+    ///   None rejects the observed value.
     ///
     /// # Returns
     ///
@@ -993,12 +1078,12 @@ impl AtomicOps for AtomicF32 {
     }
 }
 
-impl AtomicNumberOps for AtomicF32 {
+impl AtomicNumberOps for AtomicF32Backend {
     /// Forwards addition to the inherent atomic floating-point operation.
     ///
     /// # Parameters
     ///
-    /// * `delta` - The value to add.
+    /// * `delta` - The increment to add.
     ///
     /// # Returns
     ///
@@ -1012,7 +1097,7 @@ impl AtomicNumberOps for AtomicF32 {
     ///
     /// # Parameters
     ///
-    /// * `delta` - The value to subtract.
+    /// * `delta` - The decrement to subtract.
     ///
     /// # Returns
     ///
@@ -1048,5 +1133,71 @@ impl AtomicNumberOps for AtomicF32 {
     #[inline]
     fn fetch_div(&self, divisor: f32) -> f32 {
         self.fetch_div(divisor)
+    }
+}
+
+/// Alias for [`crate::Atomic<f32>`].
+pub type AtomicF32 = crate::Atomic<f32>;
+
+#[cfg(test)]
+mod tests {
+    use super::AtomicF32Backend;
+    use crate::atomic::atomic_number_ops::AtomicNumberOps;
+    use crate::atomic::atomic_ops::AtomicOps;
+
+    #[test]
+    fn test_atomic_ops_adapter_preserves_float_bits_and_update_results() {
+        let stored_nan = f32::from_bits(0x7fc0_0011);
+        let other_nan = f32::from_bits(0x7fc0_0022);
+        let atomic = AtomicF32Backend::new(stored_nan);
+
+        let mismatch = <AtomicF32Backend as AtomicOps>::compare_set(&atomic, other_nan, 1.0);
+        assert_eq!(mismatch.unwrap_err().to_bits(), stored_nan.to_bits());
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            stored_nan.to_bits()
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::compare_set(&atomic, stored_nan, 2.0),
+            Ok(())
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::try_update(&atomic, |value| (value == 2.0).then_some(3.0)),
+            Some(2.0)
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::try_update_and_get(&atomic, |_| None),
+            None
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            3.0_f32.to_bits()
+        );
+
+        assert_eq!(<AtomicF32Backend as AtomicNumberOps>::fetch_add(&atomic, 0.5), 3.0);
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::update_and_get(&atomic, |value| value * 2.0),
+            7.0
+        );
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            7.0_f32.to_bits()
+        );
+
+        assert_eq!(<AtomicF32Backend as AtomicNumberOps>::fetch_sub(&atomic, 2.0), 7.0);
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            5.0_f32.to_bits()
+        );
+        assert_eq!(<AtomicF32Backend as AtomicNumberOps>::fetch_mul(&atomic, 3.0), 5.0);
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            15.0_f32.to_bits()
+        );
+        assert_eq!(<AtomicF32Backend as AtomicNumberOps>::fetch_div(&atomic, 5.0), 15.0);
+        assert_eq!(
+            <AtomicF32Backend as AtomicOps>::load(&atomic).to_bits(),
+            3.0_f32.to_bits()
+        );
     }
 }

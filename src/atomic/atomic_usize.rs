@@ -14,4 +14,12 @@
 use std::sync::atomic::AtomicUsize as StdAtomicUsize;
 use std::sync::atomic::Ordering;
 
-impl_atomic_number!(AtomicUsize, StdAtomicUsize, usize, "pointer-sized unsigned integer");
+impl_atomic_number!(
+    AtomicUsizeBackend,
+    StdAtomicUsize,
+    usize,
+    "pointer-sized unsigned integer"
+);
+
+/// Alias for [`crate::Atomic<usize>`].
+pub type AtomicUsize = crate::Atomic<usize>;

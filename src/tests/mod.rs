@@ -7,3 +7,4 @@
 // =============================================================================
 
 mod atomic_count_model_tests;
+mod atomic_models_tests;

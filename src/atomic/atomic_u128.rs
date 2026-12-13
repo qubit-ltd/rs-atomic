@@ -15,4 +15,7 @@ use std::sync::atomic::Ordering;
 
 use portable_atomic::AtomicU128 as PortableAtomicU128;
 
-impl_atomic_number!(AtomicU128, PortableAtomicU128, u128, "128-bit unsigned integer");
+impl_atomic_number!(AtomicU128Backend, PortableAtomicU128, u128, "128-bit unsigned integer");
+
+/// Alias for [`crate::Atomic<u128>`].
+pub type AtomicU128 = crate::Atomic<u128>;
