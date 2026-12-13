@@ -140,6 +140,9 @@ preflight() {
     rows=$(matrix_rows) || fail 'cargo matrix validation failed'
     commit_sha=$(git rev-parse HEAD)
     lock_sha=$(sha256_file "$lock_file")
+    PREFLIGHT_COMMIT_SHA=$commit_sha
+    PREFLIGHT_LOCK_SHA256=$lock_sha
+    PREFLIGHT_ROWS=$rows
 
     set +e
     update_output=$(CARGO_TERM_COLOR=never LC_ALL=C cargo "+$toolchain" update --dry-run 2>&1)
@@ -180,8 +183,8 @@ run_row() {
     matrix_rows >/dev/null || fail 'cargo matrix validation failed'
     toolchain=$(load_toolchain)
     row_flags=$(row_args "$name") || fail 'matrix row validation failed'
-    expected_sha=${LOCKED_FEATURE_MATRIX_EXPECTED_SHA:-}
-    expected_lock=${LOCKED_FEATURE_MATRIX_EXPECTED_LOCK_SHA256:-}
+    expected_sha=${2:-${LOCKED_FEATURE_MATRIX_EXPECTED_SHA:-}}
+    expected_lock=${3:-${LOCKED_FEATURE_MATRIX_EXPECTED_LOCK_SHA256:-}}
     [[ -n $expected_sha && -n $expected_lock ]] || fail 'expected preflight SHA and lock digest are required'
     actual_sha=$(git rev-parse HEAD)
     actual_lock=$(sha256_file "$lock_file")
@@ -226,7 +229,22 @@ run_row() {
     done
 }
 
-[[ $# -ge 1 ]] || fail 'usage: locked-feature-matrix.sh preflight | run <name>'
+run_all() {
+    local name status
+    local -a rows
+    preflight
+    mapfile -t rows <<<"$PREFLIGHT_ROWS"
+    for name in "${rows[@]}"; do
+        if run_row "$name" "$PREFLIGHT_COMMIT_SHA" "$PREFLIGHT_LOCK_SHA256"; then
+            :
+        else
+            status=$?
+            return "$status"
+        fi
+    done
+}
+
+[[ $# -ge 1 ]] || fail 'usage: locked-feature-matrix.sh preflight | run <name> | run-all'
 case "$1" in
     preflight)
         [[ $# -eq 1 ]] || fail 'usage: locked-feature-matrix.sh preflight'
@@ -236,7 +254,11 @@ case "$1" in
         [[ $# -eq 2 ]] || fail 'usage: locked-feature-matrix.sh run <name>'
         run_row "$2"
         ;;
+    run-all)
+        [[ $# -eq 1 ]] || fail 'usage: locked-feature-matrix.sh run-all'
+        run_all
+        ;;
     *)
-        fail 'usage: locked-feature-matrix.sh preflight | run <name>'
+        fail 'usage: locked-feature-matrix.sh preflight | run <name> | run-all'
         ;;
 esac
