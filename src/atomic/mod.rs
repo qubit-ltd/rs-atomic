@@ -8,14 +8,14 @@
 
 //! Atomic value wrappers, counters, and reference helpers.
 //!
-//! Concrete names under [`crate::atomic::primitive`] are aliases for [`Atomic<T>`]. Their
-//! `const_new` constructors support static initialization; runtime construction
-//! normally uses [`Atomic::new`]. Standard atomic accessors are target- and
-//! type-dependent: `as_std_atomic` exposes a matching standard scalar atomic,
-//! while float `as_std_bits` accessors expose the underlying integer bit
-//! storage. The 128-bit aliases use `portable-atomic` and do not expose std
-//! atomic accessors. Portable fallbacks may use locks when the target lacks
-//! native atomic instructions.
+//! Concrete names under [`crate::atomic::primitive`] are aliases for
+//! [`Atomic<T>`]. Their `const_new` constructors support static initialization;
+//! runtime construction normally uses [`Atomic::new`]. Standard atomic
+//! accessors are target- and type-dependent: `as_std_atomic` exposes a matching
+//! standard scalar atomic, while float `as_std_bits` accessors expose the
+//! underlying integer bit storage. The 128-bit aliases use `portable-atomic`
+//! and do not expose std atomic accessors. Portable fallbacks may use locks
+//! when the target lacks native atomic instructions.
 
 #[macro_use]
 mod macros;

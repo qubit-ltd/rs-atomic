@@ -92,10 +92,7 @@ fn test_guard_debug_formats_retained_snapshot_after_replacement() {
         name: "version-5".to_string(),
     }));
 
-    assert_eq!(
-        format!("{guard:?}"),
-        "TestData { value: 4, name: \"version-4\" }"
-    );
+    assert_eq!(format!("{guard:?}"), "TestData { value: 4, name: \"version-4\" }");
     assert_eq!(reference.load().value, 5);
 }
 
@@ -223,12 +220,14 @@ fn test_try_update_with_drops_failed_round_and_returns_committed_result() {
             Ok::<_, ()>((candidate, result))
         } else {
             assert!(Arc::ptr_eq(current, &competing));
-            assert!(failed_candidate_weak
-                .borrow()
-                .as_ref()
-                .expect("first round stores failed candidate identity")
-                .upgrade()
-                .is_none());
+            assert!(
+                failed_candidate_weak
+                    .borrow()
+                    .as_ref()
+                    .expect("first round stores failed candidate identity")
+                    .upgrade()
+                    .is_none()
+            );
             assert_eq!(failed_candidate_drops.load(Ordering::Relaxed), 1);
             assert_eq!(failed_result_drops.load(Ordering::Relaxed), 1);
             assert_eq!(snapshot_drops.load(Ordering::Relaxed), 1);
