@@ -7,7 +7,9 @@
 // =============================================================================
 
 mod drop_tracked;
+mod swap_history;
 mod test_data;
 
 pub(super) use drop_tracked::DropTracked;
+pub(super) use swap_history::has_complete_swap_history;
 pub(super) use test_data::TestData;

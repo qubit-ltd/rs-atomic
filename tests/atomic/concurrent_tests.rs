@@ -16,20 +16,10 @@ use std::time::Duration;
 use qubit_atomic::Atomic;
 use qubit_atomic::AtomicRef;
 
+use super::support::has_complete_swap_history;
+
 const NUM_THREADS: usize = 10;
 const ITERATIONS_PER_THREAD: usize = 1000;
-
-fn has_complete_swap_history(initial: i32, edges: &[(i32, i32)], final_value: i32) -> bool {
-    let mut remaining = edges.to_vec();
-    let mut current = initial;
-    while !remaining.is_empty() {
-        let Some(index) = remaining.iter().position(|(old, _)| *old == current) else {
-            return false;
-        };
-        current = remaining.remove(index).1;
-    }
-    current == final_value
-}
 
 // Test concurrent increments
 #[test]
