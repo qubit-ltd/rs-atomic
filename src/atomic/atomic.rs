@@ -340,9 +340,8 @@ where
     }
 
     /// Compares and exchanges the value, returning the value seen before the
-    /// operation.
-    ///
-    /// If the return value equals `current`, the exchange succeeded.
+    /// operation; integer and boolean values use value equality, while `f32`
+    /// and `f64` use raw-bit equality.
     ///
     /// # Parameters
     ///
@@ -351,15 +350,12 @@ where
     ///
     /// # Returns
     ///
-    /// The value observed before the operation completed. If the returned
-    /// value equals `current`, the exchange succeeded; otherwise it is the
-    /// actual value that prevented the exchange.
-    ///
-    /// For `Atomic<f32>` and `Atomic<f64>`, CAS compares raw IEEE-754 bit
-    /// patterns rather than [`PartialEq`]. A returned floating-point value
-    /// comparing equal to `current` is therefore not always enough to prove
-    /// success; use [`compare_set`](Self::compare_set) for an explicit
-    /// `Ok`/`Err`, or compare [`to_bits`](f32::to_bits) values yourself.
+    /// The value observed before the operation completed. For integer and
+    /// boolean values, equality with `current` means success. For
+    /// `Atomic<f32>` and `Atomic<f64>`, success requires the observed raw
+    /// IEEE-754 bits to equal `current.to_bits()`; `+0.0` and `-0.0` therefore
+    /// differ, while NaNs with identical bits match. Use
+    /// [`compare_set`](Self::compare_set) for an explicit `Ok`/`Err` result.
     ///
     /// # Examples
     ///
@@ -388,19 +384,20 @@ where
     ///
     /// # Returns
     ///
-    /// `Ok(previous)` when the value was replaced, or `Err(actual)` when the
-    /// comparison failed, including possible spurious failure.
+    /// `Ok(previous)` means the exchange succeeded; `Err(actual)` means it
+    /// failed, including possible spurious failure. For `Atomic<f32>` and
+    /// `Atomic<f64>`, `Err` remains failure even when `actual.to_bits()` equals
+    /// `current.to_bits()`, because weak CAS may fail spuriously.
     ///
     /// # Errors
     ///
     /// Returns `Err(actual)` with the observed value when the exchange fails.
     /// A weak exchange may also return this error spuriously.
     ///
-    /// For `Atomic<f32>` and `Atomic<f64>`, the same caveat applies to raw-bit
-    /// equality: `0.0` and `-0.0` compare equal by [`PartialEq`] but are
-    /// different CAS values. Use [`compare_set_weak`](Self::compare_set_weak)
-    /// or compare [`to_bits`](f32::to_bits) values when distinguishing success
-    /// from failure matters.
+    /// For `Atomic<f32>` and `Atomic<f64>`, comparison uses raw bits, so
+    /// `+0.0` and `-0.0` differ and NaNs match only when their bits match.
+    /// Determine success from `Ok` or `Err`, never by comparing the returned
+    /// float with `current`.
     ///
     /// # Examples
     ///

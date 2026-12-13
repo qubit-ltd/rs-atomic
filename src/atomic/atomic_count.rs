@@ -274,7 +274,9 @@ impl AtomicCount {
     /// # Returns
     ///
     /// `Some(new_value)` if the addition succeeds, or `None` if it would
-    /// overflow [`usize::MAX`]. On `None`, the counter is left unchanged.
+    /// overflow [`usize::MAX`]. On `None`, this invocation did not write.
+    /// Rejection skips the CAS for that iteration, though earlier failed CAS
+    /// attempts may have occurred; other threads may still write concurrently.
     ///
     /// # Examples
     ///
@@ -319,7 +321,9 @@ impl AtomicCount {
     /// # Returns
     ///
     /// `Some(new_value)` if the decrement succeeds, or `None` if the current
-    /// value is zero. On `None`, the counter is left unchanged.
+    /// value is zero. On `None`, this invocation did not write. Rejection
+    /// skips the CAS for that iteration, though earlier failed CAS attempts
+    /// may have occurred; other threads may still write concurrently.
     ///
     /// # Examples
     ///
@@ -371,7 +375,9 @@ impl AtomicCount {
     /// # Returns
     ///
     /// `Some(new_value)` if the subtraction succeeds, or `None` if it would
-    /// make the counter negative. On `None`, the counter is left unchanged.
+    /// make the counter negative. On `None`, this invocation did not write.
+    /// Rejection skips the CAS for that iteration, though earlier failed CAS
+    /// attempts may have occurred; other threads may still write concurrently.
     ///
     /// # Examples
     ///

@@ -44,8 +44,12 @@ use arc_swap::Guard;
 /// contention may invoke it again, and other writes or callback side effects
 /// are not rolled back. On a failed update attempt, releasing its candidate
 /// and replacing its snapshot can run destructors before the next callback;
-/// either destructor may panic and stop the retry. Returned `Arc`s and guards
-/// keep snapshots alive for their ownership or guard lifetime.
+/// either destructor may panic and stop the retry. If a callback publishes a
+/// value through another operation and then rejects the current iteration, that
+/// iteration skips CAS and normally returns `None`; releasing its last snapshot
+/// before return may run a panicking destructor. Earlier published writes remain
+/// effective. Returned `Arc`s and guards keep snapshots alive for their ownership
+/// or guard lifetime.
 ///
 /// # Implementation Details
 ///
@@ -542,8 +546,11 @@ impl<T> AtomicRef<T> {
     ///
     /// # Returns
     ///
-    /// `Some(old_reference)` when the update succeeds, or `None` when `f`
-    /// rejects the observed current reference.
+    /// `Some(old_reference)` when the update succeeds, or normally `None` when
+    /// `f` rejects the observed current reference. Rejection skips this
+    /// iteration's CAS. The rejected snapshot may be the last `Arc` owner and
+    /// can be dropped before `None` is returned; its destructor may panic. Any
+    /// write published earlier (including by the callback) remains effective.
     ///
     /// The returned `Arc` keeps the displaced value alive until its last owner
     /// releases it.
@@ -558,7 +565,9 @@ impl<T> AtomicRef<T> {
     /// # Type Parameters
     ///
     /// * `F` - The closure type used to compute each candidate reference or
-    ///   reject the update.
+    ///   reject the update. Rejection skips this iteration's CAS and normally
+    ///   returns `None`; dropping the last rejected snapshot before return may
+    ///   panic, while any earlier published write remains effective.
     ///
     /// # Examples
     ///
@@ -606,8 +615,11 @@ impl<T> AtomicRef<T> {
     ///
     /// # Returns
     ///
-    /// `Some(new_reference)` when the update succeeds, or `None` when `f`
-    /// rejects the observed current reference.
+    /// `Some(new_reference)` when the update succeeds, or normally `None` when
+    /// `f` rejects the observed current reference. Rejection skips this
+    /// iteration's CAS. The rejected snapshot may be the last `Arc` owner and
+    /// can be dropped before `None` is returned; its destructor may panic. Any
+    /// write published earlier (including by the callback) remains effective.
     ///
     /// The closure may be called more than once when concurrent updates cause
     /// CAS retries. A closure panic leaves its current attempt uncommitted, but
@@ -621,7 +633,9 @@ impl<T> AtomicRef<T> {
     /// # Type Parameters
     ///
     /// * `F` - The closure type used to compute each candidate reference or
-    ///   reject the update.
+    ///   reject the update. Rejection skips this iteration's CAS and normally
+    ///   returns `None`; dropping the last rejected snapshot before return may
+    ///   panic, while any earlier published write remains effective.
     ///
     /// # Examples
     ///

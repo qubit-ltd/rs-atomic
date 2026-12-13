@@ -573,7 +573,9 @@ fn main() {
 | `try_update(f)` | 条件函数式更新，返回 `Option<旧值>` | AcqRel/Acquire |
 | `try_update_and_get(f)` | 条件函数式更新，返回 `Option<新值>` | AcqRel/Acquire |
 
-浮点强 CAS（`compare_set`、`compare_and_exchange`）只有在预期的原始 `to_bits()` 位模式匹配时才报告成功；`0.0` 与 `-0.0` 位模式不同，NaN payload 也必须完全一致。弱 CAS 还可能虚假失败：即使返回的观察位与预期相同，也要把 `Ok` 视为成功、`Err` 视为失败。需要明确成功状态时优先使用返回 `Result` 的 `compare_set`。
+对于 `Atomic<f32>` 和 `Atomic<f64>`，强 CAS（`compare_set`、`compare_and_exchange`）比较 IEEE-754 原始位：`+0.0` 与 `-0.0` 不同，NaN 仅在位模式（包括 payload）一致时匹配。整数和布尔值的强 CAS 使用值相等比较。弱 CAS 通过 `Ok` 和 `Err` 定义成功与失败；即使观察到的浮点位与预期匹配，也可能虚假地返回 `Err`。需要明确成功状态时优先使用返回 `Result` 的 `compare_set`。
+
+对于 `try_add`、`try_sub` 和 `try_dec` 等公开 checked counter 操作，`None` 表示本次调用没有写入。拒绝会跳过该轮 CAS，但此前可能已经发生失败的 CAS；其他线程仍可能并发写入。
 
 ## 内存序策略
 
@@ -583,7 +585,7 @@ fn main() {
 
 `AtomicRef<T>` 按 `Arc` 指针身份比较，而不是比较 `T` 内的值。`compare_set` 失败会消耗候选 `Arc`；如果它是最后一个引用，析构会在返回 `Err(actual)` 前运行，析构 panic 会使本次尝试未提交且无法返回失败结果。`compare_and_exchange` 返回观察值：成功时是旧存储 `Arc`，失败时是观察到的当前 `Arc`。无论结果如何都会消耗候选；CAS 不匹配时会先释放候选再返回观察值，因此若候选是最后一个引用，其析构可能先 panic，本次尝试仍未提交。`store` 可能在发布新值后析构被替换的值，因此析构 panic 可能发生在提交之后。`swap` 将被替换的 `Arc` 返回给调用方，由调用方持有并决定何时析构；`swap` 本身不会析构这个返回引用。
 
-对于函数式更新，`fetch_update` 返回旧观察 `Arc`，因此不会析构它；`update_and_get` 克隆并返回新 `Arc`，提交后可能析构被替换的旧快照。`try_update` 成功时返回 `Some(old)`，把旧快照交给调用方；`try_update_and_get` 返回新快照的克隆，提交后可能析构旧快照。因此，两个返回新值的方法可能在成功提交后因未返回的旧快照析构而 panic。CAS 失败时，旧快照或候选可能在再次调用闭包前释放；其析构 panic 会中断重试。更新回调先计算候选再尝试 CAS；回调 panic 表示本次尝试尚未提交，竞争可能导致回调重试。其他写入和回调副作用不会回滚。返回的 `Arc` 和 guard 会在各自所有权或 guard 生命周期内保持快照有效。
+条件 `AtomicRef<T>` 更新回调拒绝某次迭代时，该轮跳过 CAS，通常返回 `None`。拒绝路径可能在返回前释放快照的最后一个所有者，析构函数可能 panic。例如，回调可以通过另一操作发布 B 后再拒绝；此前发布的写入不会被撤销。对于函数式更新，`fetch_update` 返回旧观察 `Arc`，因此不会析构它；`update_and_get` 克隆并返回新 `Arc`，提交后可能析构被替换的旧快照。`try_update` 成功时返回 `Some(old)`，把旧快照交给调用方；`try_update_and_get` 返回新快照的克隆，提交后可能析构旧快照。因此，两个返回新值的方法可能在成功提交后因未返回的旧快照析构而 panic。CAS 失败时，旧快照或候选可能在再次调用闭包前释放；其析构 panic 会中断重试。更新回调先计算候选再尝试 CAS；回调 panic 表示本次尝试尚未提交，竞争可能导致回调重试。其他写入和回调副作用不会回滚。返回的 `Arc` 和 guard 会在各自所有权或 guard 生命周期内保持快照有效。
 
 `AtomicRef<T>` 按 `Arc` 指针身份比较。例如，调用方保留对 A 的快照，而存储引用经历
 A → B → A 并重新安装同一个 `Arc` A；此时使用旧 A 快照的 CAS 仍可能成功，因为指针匹配，

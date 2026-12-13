@@ -258,8 +258,10 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `Some(new_value)` if the addition succeeds, or `None` if it would
-    /// overflow or underflow the signed range. On `None`, the counter is left
-    /// unchanged.
+    /// overflow or underflow the signed range. On `None`, this invocation did
+    /// not write. Rejection skips the CAS for that iteration, though earlier
+    /// failed CAS attempts may have occurred; other threads may still write
+    /// concurrently.
     ///
     /// # Examples
     ///
@@ -310,8 +312,10 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `Some(new_value)` if the subtraction succeeds, or `None` if it would
-    /// overflow or underflow the signed range. On `None`, the counter is left
-    /// unchanged.
+    /// overflow or underflow the signed range. On `None`, this invocation did
+    /// not write. Rejection skips the CAS for that iteration, though earlier
+    /// failed CAS attempts may have occurred; other threads may still write
+    /// concurrently.
     ///
     /// # Examples
     ///
