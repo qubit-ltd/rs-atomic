@@ -110,8 +110,10 @@ the integer type boundary;
   skips the write on overflow, use `try_update` or `try_update_and_get`.
 
 Use `AtomicCount` or `AtomicSignedCount` when boundary violations must be
-rejected. `AtomicCount` rejects increment at `usize::MAX` and decrement or
-subtraction below zero. `AtomicSignedCount` rejects increment above
+rejected. `AtomicCount` rejects increment at `usize::MAX`, decrement when the
+observed count is zero, and subtraction only when `delta` exceeds the observed
+count;
+subtracting zero from zero succeeds. `AtomicSignedCount` rejects increment above
 `isize::MAX` and decrement or arithmetic below `isize::MIN` (or above
 `isize::MAX`). Rejection is detected before CAS, so that call performs no
 write attempt; try methods return `None` and non-try methods panic. A user closure

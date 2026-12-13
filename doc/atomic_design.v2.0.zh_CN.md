@@ -92,7 +92,8 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
   checked 算术溢出时要返回 `None` 并跳过写入，请使用 `try_update` 或 `try_update_and_get`。
 
 需要拒绝边界越界时使用 `AtomicCount` 或 `AtomicSignedCount`。`AtomicCount` 在
-`usize::MAX` 拒绝递增，在零以下拒绝递减或减法；`AtomicSignedCount` 在高于
+`usize::MAX` 拒绝递增；观察到的计数为零时拒绝递减，且仅当 `delta` 大于观察到的计数时
+拒绝减法，因此零减零成功。`AtomicSignedCount` 在高于
 `isize::MAX` 或低于 `isize::MIN` 时拒绝更新。拒绝在 CAS 前检测，因此本次调用不写入；
 try 方法返回 `None`，非 try 方法 panic。用户闭包返回 `None` 是另一种拒绝路径。
 两种拒绝都不会保留观察值，也不会阻止其他写入并发进行。
