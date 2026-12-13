@@ -38,7 +38,7 @@ import sys
 from pathlib import Path
 
 def valid_feature_selector(value):
-    component = r"[A-Za-z0-9_-]+"
+    component = r"[A-Za-z0-9_+.-]+"
     if re.fullmatch(rf"dep:{component}", value):
         return True
     if value.count("/") > 1:
@@ -97,7 +97,7 @@ import sys
 from pathlib import Path
 
 def valid_feature_selector(value):
-    component = r"[A-Za-z0-9_-]+"
+    component = r"[A-Za-z0-9_+.-]+"
     if re.fullmatch(rf"dep:{component}", value):
         return True
     if value.count("/") > 1:
