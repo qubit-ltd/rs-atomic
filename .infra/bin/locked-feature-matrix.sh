@@ -124,7 +124,7 @@ preflight() {
     fi
 
     set +e
-    metadata_output=$(CARGO_TERM_COLOR=never LC_ALL=C cargo "+$toolchain" metadata --locked --format-version 1 2>&1)
+    metadata_output=$(CARGO_TERM_COLOR=never LC_ALL=C cargo "+$toolchain" metadata --locked --format-version 1)
     metadata_status=$?
     set -e
     printf '%s\n' "$metadata_output" | python3 -c 'import json,sys; json.load(sys.stdin)' >/dev/null 2>&1 || metadata_status=1
@@ -167,7 +167,7 @@ run_row() {
     args+=("${flags[@]}")
 
     set +e
-    metadata_output=$(CARGO_TERM_COLOR=never LC_ALL=C cargo "+$toolchain" metadata --locked --format-version 1 "${args[@]}" 2>&1)
+    metadata_output=$(CARGO_TERM_COLOR=never LC_ALL=C cargo "+$toolchain" metadata --locked --format-version 1 "${args[@]}")
     metadata_status=$?
     set -e
     if [[ $metadata_status -ne 0 ]]; then
