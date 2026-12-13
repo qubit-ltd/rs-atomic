@@ -65,7 +65,7 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 | 整数有序 helper | 调用方指定 | 计数值同时作为同步信号时使用。 |
 | CAS-loop 算术和更新 | 成功 `AcqRel`，失败 `Acquire` | 在重试循环中保留同步语义。 |
 | 位运算和 max/min | `AcqRel` | 常用于标志、阈值或共享状态。 |
-| `AtomicCount` 操作 | 成功 `AcqRel`，失败 `Acquire` | 计数被视为并发状态信号。 |
+| `AtomicCount` / `AtomicSignedCount` 检查式更新 | 成功 `AcqRel`、失败 `Acquire`；CAS 前拒绝 | 计数是并发状态信号；边界拒绝不写入。 |
 
 本表描述基础值 atomic 与 checked counter。`AtomicRef<T>` 的同步由 `arc-swap`
 默认策略提供，可能使用更强的内存序。编写本文时检查的 `arc-swap 1.9.3` 文档说明，默认策略下
@@ -81,13 +81,17 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 
 基础整数操作遵循 Rust atomic integer 行为：
 
-- `fetch_add`、`fetch_sub`、`fetch_inc`、`fetch_dec` 在溢出或下溢时 wrap；
-- `fetch_mul`、`fetch_div`、`fetch_accumulate`、`accumulate_and_get` 按操作本身的
-  wrapping 语义执行；
-- 除零会 panic，符合 Rust 整数除法行为。
+- `fetch_add`、`fetch_sub`、`fetch_inc`、`fetch_dec` 和 `fetch_mul` 在整数类型边界环绕；
+- `fetch_div` 使用 wrapping division，因此有符号 `MIN / -1` 会环绕为 `MIN`；整数
+  除以零仍会 panic。整数累积方法采用调用方闭包选择的算术；
+- 累积闭包可以自行选择 checked、saturating 或 wrapping 算术，封装不会强制用户代码
+  使用 checked 行为。
 
-如果 wrap 是业务错误，应使用 `AtomicCount` 或 `AtomicSignedCount`。这些类型表示
-状态型计数，并返回新值，便于处理状态迁移。
+需要拒绝边界越界时使用 `AtomicCount` 或 `AtomicSignedCount`。`AtomicCount` 在
+`usize::MAX` 拒绝递增，在零以下拒绝递减或减法；`AtomicSignedCount` 在高于
+`isize::MAX` 或低于 `isize::MIN` 时拒绝更新。拒绝在 CAS 前检测，因此本次调用不写入；
+try 方法返回 `None`，非 try 方法 panic。用户闭包返回 `None` 是另一种拒绝路径。
+两种拒绝都不会保留观察值，也不会阻止其他写入并发进行。
 
 ## 浮点语义
 

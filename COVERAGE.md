@@ -1,167 +1,42 @@
-# Code Coverage Testing Guide
+# Code Coverage Guide
 
-This project uses `cargo-llvm-cov` for code coverage statistics.
-
-## Install Dependencies
-
-If you haven't installed `cargo-llvm-cov` yet, please install it first:
-
-```bash
-cargo install cargo-llvm-cov
-```
-
-## Quick Start
-
-### Using Convenience Script (Recommended)
-
-We provide a convenience script `.infra/bin/coverage.sh` that can quickly generate coverage reports in various formats:
+This project collects coverage with `cargo-llvm-cov`. The recommended entry point
+is `./.infra/bin/coverage.sh`; it runs the repository's pinned coverage workflow,
+checks the coverage thresholds, and writes the reports used by CI. It takes no
+positional format argument.
 
 ```bash
-# Generate HTML report and open in browser (default)
 ./.infra/bin/coverage.sh
-
-# Or specify format
-./.infra/bin/coverage.sh html       # HTML report (opens in browser)
-./.infra/bin/coverage.sh text       # Terminal text report
-./.infra/bin/coverage.sh lcov       # LCOV format
-./.infra/bin/coverage.sh json       # JSON format
-./.infra/bin/coverage.sh cobertura  # Cobertura XML format
-./.infra/bin/coverage.sh all        # Generate all formats
-
-# View help
-./.infra/bin/coverage.sh help
 ```
 
-### Using cargo Commands
+The generated reports are the HTML report and the machine-readable
+`coverage.json` at the project root. The coverage gate requires function
+coverage ≥95%, line coverage >90%, and region coverage >85%; the script exits
+nonzero when collection or a threshold check fails.
 
-You can also use `cargo llvm-cov` commands directly:
+## Focus a test
+
+Pass cargo-llvm-cov options through the documented command line only when you
+need a focused local report. For example, this filters to the AtomicRef tests:
 
 ```bash
-# Clean old coverage data
-cargo llvm-cov clean
-
-# Generate HTML report and open in browser
-cargo llvm-cov --html --open
-
-# Generate text format report (output to terminal)
-cargo llvm-cov
-
-# Generate LCOV format report
-cargo llvm-cov --lcov --output-path target/llvm-cov/lcov.info
-
-# Generate JSON format report
-cargo llvm-cov --json --output-path target/llvm-cov/coverage.json
-
-# Generate Cobertura XML format report
-cargo llvm-cov --cobertura --output-path target/llvm-cov/cobertura.xml
+cargo llvm-cov --test atomic_tests -- atomic::atomic_ref_tests::
 ```
 
-## Report Locations
-
-Generated reports are saved in the following locations by default:
-
-- **HTML Report**: `target/llvm-cov/html/index.html`
-- **LCOV Report**: `target/llvm-cov/lcov.info`
-- **JSON Report**: `target/llvm-cov/coverage.json`
-- **Cobertura Report**: `target/llvm-cov/cobertura.xml`
-
-## Testing Specific Modules Only
-
-If you only want to test specific modules, you can use:
+For manual exports, use cargo-llvm-cov's own output options:
 
 ```bash
-# Test only lang module
-cargo llvm-cov --html --open -- lang::
-
-# Test only specific test files
-cargo llvm-cov --html --open --test lang_tests -- lang::argument
+cargo llvm-cov --html
+cargo llvm-cov --lcov --output-path lcov.info
+cargo llvm-cov --json --output-path coverage.json
+cargo llvm-cov --cobertura --output-path cobertura.xml
 ```
 
-## Exclude Specific Files
-
-In the `.llvm-cov.toml` configuration file, we have excluded the following files:
-
-- `tests/*` - Test files
-- `benches/*` - Benchmark files
-- `examples/*` - Example files
-
-If you need to modify exclusion rules, please edit the `.llvm-cov.toml` file.
-
-## CI/CD Integration
-
-### GitHub Actions Example
-
-```yaml
-name: Code Coverage
-
-on:
-  push:
-    branches: [ main, dev ]
-  pull_request:
-    branches: [ main, dev ]
-
-jobs:
-  coverage:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-
-      - name: Install Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
-
-      - name: Install cargo-llvm-cov
-        run: cargo install cargo-llvm-cov
-
-      - name: Generate coverage
-        run: |
-          cd rs-atomic
-          cargo llvm-cov --lcov --output-path lcov.info
-
-      - name: Upload to Codecov
-        uses: codecov/codecov-action@v3
-        with:
-          files: rs-atomic/lcov.info
-          flags: rs-atomic
-```
-
-## Common Issues
-
-### 1. Cannot find `cargo-llvm-cov` command
-
-Make sure you have installed `cargo-llvm-cov`:
-
-```bash
-cargo install cargo-llvm-cov
-```
-
-### 2. Coverage data is inaccurate
-
-Clean old coverage data first:
-
-```bash
-cargo llvm-cov clean
-```
-
-### 3. How to improve coverage?
-
-- Write tests for all public APIs
-- Test boundary conditions and exception cases
-- Use coverage reports to identify untested code paths
-- Write tests for complex logic branches
-
-## Coverage Goals
-
-Our recommended coverage goals:
-
-- **Minimum requirement**: 60%
-- **Good**: 75%
-- **Excellent**: 85%+
-- **Core modules**: 90%+
+These manual commands generate reports; use `./.infra/bin/coverage.sh` to run
+the repository's threshold gate.
 
 ## References
 
-- [cargo-llvm-cov GitHub](https://github.com/taiki-e/cargo-llvm-cov)
+- [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov)
 - [LLVM Coverage Mapping](https://llvm.org/docs/CoverageMappingFormat.html)
+- [中文覆盖率指南](COVERAGE.zh_CN.md)
