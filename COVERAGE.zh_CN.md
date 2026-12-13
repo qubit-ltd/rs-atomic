@@ -1,8 +1,9 @@
 # 代码覆盖率指南
 
 本项目使用 `cargo-llvm-cov` 收集覆盖率。推荐入口是
-`./.infra/bin/coverage.sh`：它运行仓库固定的覆盖率流程、检查门槛，并生成 CI
-使用的报告。该脚本不接受格式等位置参数。
+`./.infra/bin/coverage.sh`：每次调用时由 bootstrap 选择共享管理器和收集器。只有实际固定
+版本的构建工具才适用固定版本的说法。该入口检查覆盖率门槛，并生成 CI 使用的报告；脚本
+不接受格式等位置参数。
 
 ```bash
 ./.infra/bin/coverage.sh

@@ -508,11 +508,12 @@ not available on `AtomicRef<T>`, which exposes strong pointer CAS only.
 Primitive integer `fetch_add`, `fetch_sub`, `fetch_inc`, `fetch_dec`, and
 `fetch_mul` wrap at the type boundary. `fetch_div` uses wrapping division, so signed
 `MIN / -1` wraps to `MIN`; integer division by zero still panics. Integer accumulation methods use the
-arithmetic chosen by their caller closure. A user accumulation closure may choose
-checked, saturating, or wrapping arithmetic, so its behavior is not imposed by
-the atomic wrapper. Use checked arithmetic in the closure when rejection is
-required. The `_with_ordering` variants are available only for integer
-read-modify-write counter arithmetic, for cases where the counter value is
+arithmetic chosen by their caller closure. A user accumulation closure has
+type `FnMut(T, T) -> T` and must return the candidate to store; returning the old value still attempts a write of that same
+value. The closure may choose checked, saturating, or wrapping arithmetic, so
+the wrapper does not impose checked behavior. To return `None` and skip the
+write on checked overflow, use `try_update` or `try_update_and_get`. The
+`_with_ordering` variants are available only for integer read-modify-write counter arithmetic, for cases where the counter value is
 also used as a synchronization signal.
 
 ### `AtomicCount` / `AtomicSignedCount` operations
@@ -533,11 +534,12 @@ also used as a synchronization signal.
 | `try_dec()` | `None` at zero | No | AcqRel/Acquire (`AtomicCount` only) | Checked decrement |
 | `try_sub(delta)` | `None` on underflow | `None` on overflow/underflow | AcqRel/Acquire | Checked subtract |
 
-`AtomicCount` rejects increment at `usize::MAX` and decrement/subtraction below
-zero; `AtomicSignedCount` rejects increment above `isize::MAX` and decrement or
-arithmetic below `isize::MIN` (or above `isize::MAX`). A checked-counter
-rejection happens before CAS and leaves this call without a write. `try_*`
-returns `None`; the corresponding infallible method panics. By contrast,
+`AtomicCount` rejects increment at `usize::MAX`, decrement when the current value
+is zero, and subtraction only when the delta exceeds the current value (subtracting
+zero from zero succeeds). `AtomicSignedCount` rejects increment above `isize::MAX` and decrement or
+arithmetic below `isize::MIN` (or above `isize::MAX`). Checked-counter
+rejection occurs before CAS and leaves this call without a write attempt. `try_*`
+returns `None`; the corresponding non-try method panics. By contrast,
 `try_update` and related primitive methods return `None` when the user closure
 rejects its input. Rejection does not reserve the value or prevent another
 thread from writing concurrently; a call that performs no write can overlap
@@ -620,7 +622,7 @@ this semantic boundary.
 | **Ordered integer counter arithmetic** (`fetch_*_with_ordering`) | Caller-provided | State-signal counters that need explicit synchronization |
 | **Integer CAS-based arithmetic and updates** (`fetch_mul()`, `fetch_div()`, update and accumulate methods) | Success `AcqRel` / failure `Acquire` | CAS retry semantics |
 | **Floating-point arithmetic and updates** | Success `AcqRel` / failure `Acquire` | CAS retry semantics |
-| **`AtomicCount` / `AtomicSignedCount`** (`inc()`, `dec()`) | CAS loop | Values used as concurrent state signals |
+| **`AtomicCount` / `AtomicSignedCount`** (`inc()`, `dec()`) | Initial observation and failed CAS `Acquire`; successful CAS `AcqRel` | Values used as concurrent state signals; overflow/underflow is rejected before any write attempt |
 | **Bitwise Operations** (`fetch_and()`, `fetch_or()`) | `AcqRel` | Usually used for flag synchronization |
 | **Max/Min Operations** (`fetch_max()`, `fetch_min()`) | `AcqRel` | Often used with threshold checks |
 
@@ -715,6 +717,12 @@ This workspace currently defines no Cargo features, so `--all-features` and
 `--no-default-features` do not select different functionality.
 
 ```bash
+# Run the shared locked feature matrix first
+./.infra/bin/locked-feature-matrix.sh run-all
+
+# Then run the project checks
+./.infra/bin/ci-check.sh
+
 # Core API and reference wrappers
 cargo test -p qubit-atomic
 
@@ -740,9 +748,9 @@ full license text.
 
 ## Contributing
 
-Contributions are welcome. Please follow the Rust API guidelines, keep public
-API documentation and tests current, and run `./.infra/bin/align-ci.sh` to format code and
-`./.infra/bin/ci-check.sh` to satisfy CI requirements before submitting a pull request.
+Contributions are welcome. Please follow the Rust API guidelines and keep public
+API documentation and tests current. Before submitting a pull request, run
+`./.infra/bin/locked-feature-matrix.sh run-all` followed by `./.infra/bin/ci-check.sh`.
 
 ## Author
 

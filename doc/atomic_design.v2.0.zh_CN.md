@@ -41,7 +41,8 @@ rustdoc 与 `README.zh_CN.md` 为准；本文只保留语义边界和设计理�
 | --- | --- |
 | `fetch_*` | 返回成功操作前观察到的旧值。 |
 | `*_and_get` | 返回成功提交后的新值。 |
-| `try_*` | 用户回调拒绝当前值时返回 `None`。 |
+| `try_update` / `try_update_and_get` | 用户回调拒绝当前值时返回 `None`。 |
+| checked counter 的 `try_*` 方法 | 检查式算术会溢出或下溢时返回 `None`，且不尝试写入。 |
 | `compare_set*` | 返回 `Result<(), actual>`，显式表达成功失败。 |
 | `compare_and_exchange` | 返回观察到的值，保留 JDK 风格的便利形态。 |
 | `compare_and_exchange_weak` | 返回 `Result<observed, actual>`，让 weak CAS 成功显式可见。 |
@@ -50,7 +51,9 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 `current` 并不能证明写入成功。`Result` 形状既保留观察值，又让成功和失败无歧义。
 
 函数式更新闭包使用 `FnMut`。CAS loop 在竞争下可能多次调用闭包，调用方不能依赖回调
-只执行一次。
+只执行一次。累积闭包类型为 `FnMut(T, T) -> T`，必须返回待写入的候选值。返回原值仍会
+尝试 CAS 写入这个相同值。若 checked 算术溢出时需要返回 `None` 并跳过写入，请使用
+`try_update` 或 `try_update_and_get`。
 
 ## 内存序策略
 
@@ -65,7 +68,7 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 | 整数有序 helper | 调用方指定 | 计数值同时作为同步信号时使用。 |
 | CAS-loop 算术和更新 | 成功 `AcqRel`，失败 `Acquire` | 在重试循环中保留同步语义。 |
 | 位运算和 max/min | `AcqRel` | 常用于标志、阈值或共享状态。 |
-| `AtomicCount` / `AtomicSignedCount` 检查式更新 | 成功 `AcqRel`、失败 `Acquire`；CAS 前拒绝 | 计数是并发状态信号；边界拒绝不写入。 |
+| `AtomicCount` / `AtomicSignedCount` 检查式更新 | 初始观察和失败 CAS 为 `Acquire`；成功 CAS 为 `AcqRel` | 计数是并发状态信号；溢出或下溢会在尝试写入前拒绝。 |
 
 本表描述基础值 atomic 与 checked counter。`AtomicRef<T>` 的同步由 `arc-swap`
 默认策略提供，可能使用更强的内存序。编写本文时检查的 `arc-swap 1.9.3` 文档说明，默认策略下
@@ -85,7 +88,8 @@ weak CAS 允许虚假失败。因此 `compare_and_exchange_weak` 不应返回裸
 - `fetch_div` 使用 wrapping division，因此有符号 `MIN / -1` 会环绕为 `MIN`；整数
   除以零仍会 panic。整数累积方法采用调用方闭包选择的算术；
 - 累积闭包可以自行选择 checked、saturating 或 wrapping 算术，封装不会强制用户代码
-  使用 checked 行为。
+  使用 checked 行为。累积闭包必须返回待写入的候选值；返回旧值仍会写入相同值。若
+  checked 算术溢出时要返回 `None` 并跳过写入，请使用 `try_update` 或 `try_update_and_get`。
 
 需要拒绝边界越界时使用 `AtomicCount` 或 `AtomicSignedCount`。`AtomicCount` 在
 `usize::MAX` 拒绝递增，在零以下拒绝递减或减法；`AtomicSignedCount` 在高于

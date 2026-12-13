@@ -1,9 +1,10 @@
 # Code Coverage Guide
 
 This project collects coverage with `cargo-llvm-cov`. The recommended entry point
-is `./.infra/bin/coverage.sh`; it runs the repository's pinned coverage workflow,
-checks the coverage thresholds, and writes the reports used by CI. It takes no
-positional format argument.
+is `./.infra/bin/coverage.sh`; at invocation, bootstrap selects the shared
+manager and collector. A pinned version applies only to build tools that are
+actually pinned. The entry point checks coverage thresholds and writes the
+reports used by CI. It takes no positional format argument.
 
 ```bash
 ./.infra/bin/coverage.sh

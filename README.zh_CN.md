@@ -501,7 +501,7 @@ fn main() {
 | `fetch_accumulate(x, f)` | 累积，返回旧值 | AcqRel/Acquire |
 | `accumulate_and_get(x, f)` | 累积，返回新值 | AcqRel/Acquire |
 
-基础整数 `fetch_add`、`fetch_sub`、`fetch_inc`、`fetch_dec` 和 `fetch_mul` 会在类型边界环绕。`fetch_div` 使用 wrapping division，因此有符号 `MIN / -1` 会环绕为 `MIN`；整数除以零仍会 panic。整数累积方法采用调用方闭包选择的算术。用户累积闭包可以自行选择 checked、saturating 或 wrapping 算术，原子封装不会替它决定。需要拒绝时，应在闭包中使用 checked 算术。`_with_ordering` 变体仅用于整数读-改-写计数加减操作，适合计数值同时作为同步信号的场景。
+基础整数 `fetch_add`、`fetch_sub`、`fetch_inc`、`fetch_dec` 和 `fetch_mul` 会在类型边界环绕。`fetch_div` 使用 wrapping division，因此有符号 `MIN / -1` 会环绕为 `MIN`；整数除以零仍会 panic。整数累积方法采用调用方闭包选择的算术。用户累积闭包类型为 `FnMut(T, T) -> T`，必须返回待写入的候选值；返回旧值仍会尝试写入相同值。闭包可自行选择 checked、saturating 或 wrapping 算术，原子封装不会强制 checked 行为。若 checked 算术溢出时需要返回 `None` 并跳过写入，请使用 `try_update` 或 `try_update_and_get`。`_with_ordering` 变体仅用于整数读-改-写计数加减操作，适合计数值同时作为同步信号的场景。
 
 ### `AtomicCount` / `AtomicSignedCount` 的方法
 
@@ -521,8 +521,8 @@ fn main() {
 | `try_dec()` | 零值返回 `None` | 不支持 | AcqRel/Acquire（仅 `AtomicCount`） | 检查式减一 |
 | `try_sub(delta)` | 下溢返回 `None` | 溢出/下溢返回 `None` | AcqRel/Acquire | 检查式减法 |
 
-`AtomicCount` 在 `usize::MAX` 拒绝递增，在零处拒绝递减或减法；
-`AtomicSignedCount` 在 `isize::MAX` 以上或 `isize::MIN` 以下拒绝更新。
+`AtomicCount` 在 `usize::MAX` 拒绝递增，在当前值为零时拒绝减一，且仅在减数大于当前值时
+拒绝减法（零减零成功）；`AtomicSignedCount` 在 `isize::MAX` 以上或 `isize::MIN` 以下拒绝更新。
 checked counter 拒绝发生在 CAS 前，本次调用不写入：`try_*` 返回 `None`，
 对应的非 try 方法 panic。相对地，基础值 `try_update` 等方法因用户闭包拒绝而返回
 `None`。拒绝不会保留该值，也不会阻止其他线程并发写入；本次调用没有写入仍可与
@@ -599,7 +599,7 @@ A → B → A 并重新安装同一个 `Arc` A；此时使用旧 A 快照的 CAS
 | **显式内存序整数计数加减** (`fetch_*_with_ordering`) | 调用方指定 | 计数值作为状态信号时需要显式同步语义 |
 | **整数 CAS 算术和更新** (`fetch_mul()`、`fetch_div()` 及更新、累积方法) | 成功 `AcqRel` / 失败 `Acquire` | CAS 重试语义 |
 | **浮点算术和更新** | 成功 `AcqRel` / 失败 `Acquire` | CAS 重试语义 |
-| **`AtomicCount` / `AtomicSignedCount`** (`inc()`、`dec()`) | CAS 循环 | 值作为并发状态信号 |
+| **`AtomicCount` / `AtomicSignedCount`** (`inc()`、`dec()`) | 初始观察和失败 CAS 为 `Acquire`；成功 CAS 为 `AcqRel` | 值作为并发状态信号；溢出或下溢会在尝试写入前拒绝 |
 | **位运算操作** (`fetch_and()`、`fetch_or()`) | `AcqRel` | 通常用于标志位同步 |
 | **最大/最小值操作** (`fetch_max()`、`fetch_min()`) | `AcqRel` | 常与阈值判断配合使用 |
 
@@ -689,6 +689,12 @@ Criterion 基准会把代表性的 wrapper 操作与等价的 `std`、`arc-swap`
 `--no-default-features` 不会选择不同的功能集合。
 
 ```bash
+# 先运行共享的锁定 feature 矩阵
+./.infra/bin/locked-feature-matrix.sh run-all
+
+# 再运行项目检查
+./.infra/bin/ci-check.sh
+
 # 测试核心 API 和引用封装
 cargo test -p qubit-atomic
 
@@ -714,8 +720,8 @@ Copyright (c) 2025 - 2026. Haixing Hu. All rights reserved.
 
 ## 贡献
 
-欢迎贡献。请遵循 Rust API 指南，及时更新公共 API 文档与测试，并在提交
-Pull Request 前运行 `./.infra/bin/align-ci.sh`格式化代码，运行`./.infra/bin/ci-check.sh`对齐CI要求。
+欢迎贡献。请遵循 Rust API 指南并及时更新公共 API 文档与测试。提交 Pull Request 前，
+先运行 `./.infra/bin/locked-feature-matrix.sh run-all`，再运行 `./.infra/bin/ci-check.sh`。
 
 ## 作者
 
