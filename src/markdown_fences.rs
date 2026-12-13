@@ -148,12 +148,12 @@ mod tests {
 
     #[test]
     fn test_closing_fence_must_match_symbol_and_minimum_length() {
-        let markdown = "````rust\nlet x = 1;\n```\nlet y = 2;\n````";
+        let markdown = "````rust\nlet x = 1;\n```\nlet y = 2;\n~~~~\n````";
 
         assert_eq!(
             extract_rust_snippets(markdown),
             [RustSnippet {
-                source: "let x = 1;\n```\nlet y = 2;".to_owned(),
+                source: "let x = 1;\n```\nlet y = 2;\n~~~~".to_owned(),
                 attributes: Vec::new(),
             }]
         );
