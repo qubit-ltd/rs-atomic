@@ -191,10 +191,7 @@ fn test_try_update_and_get_rejected_snapshot_drop_panic_keeps_callback_write() {
     }));
 
     disarm.store(false, Ordering::SeqCst);
-    assert_eq!(
-        panic_source(&result),
-        Some("rejected try_update_and_get snapshot")
-    );
+    assert_eq!(panic_source(&result), Some("rejected try_update_and_get snapshot"));
     assert!(Arc::ptr_eq(&atomic.load(), &replacement));
 }
 
@@ -473,10 +470,7 @@ fn test_try_update_success_and_reject() {
 
     let old = atomic.try_update(|_| Some(Arc::clone(&candidate)));
 
-    assert!(Arc::ptr_eq(
-        old.as_ref().expect("positive value should update"),
-        &data
-    ));
+    assert!(Arc::ptr_eq(old.as_ref().expect("positive value should update"), &data));
     assert_eq!(old.expect("positive value should update").value, 42);
     assert!(Arc::ptr_eq(&atomic.load(), &candidate));
     assert_eq!(atomic.load().value, 84);

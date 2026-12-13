@@ -353,10 +353,7 @@ impl AtomicSignedCount {
     {
         try_update_atomic_count_with_ordering(
             |ordering| self.inner.load(ordering),
-            |current, next, success, failure| {
-                self.inner
-                    .compare_exchange_weak(current, next, success, failure)
-            },
+            |current, next, success, failure| self.inner.compare_exchange_weak(current, next, success, failure),
             update,
         )
     }
