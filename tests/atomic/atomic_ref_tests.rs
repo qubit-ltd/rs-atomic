@@ -7,6 +7,7 @@
 // =============================================================================
 
 use std::cell::Cell;
+use std::cell::RefCell;
 use std::panic::AssertUnwindSafe;
 use std::panic::catch_unwind;
 use std::panic::panic_any;
@@ -24,6 +25,27 @@ use qubit_atomic::AtomicRef;
 use super::support::DropTracked;
 use super::support::TestData;
 use super::support::has_complete_swap_history;
+
+struct DropCounter {
+    drops: Arc<AtomicUsize>,
+}
+
+impl Drop for DropCounter {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+struct TrackedSnapshot {
+    value: usize,
+    drops: Arc<AtomicUsize>,
+}
+
+impl Drop for TrackedSnapshot {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
 
 #[test]
 fn test_guard_keeps_original_identity() {
@@ -142,6 +164,71 @@ fn test_try_update_with_returns_result_or_custom_error() {
     let rejected = reference.try_update_with(|_| Err::<(Arc<i32>, ()), _>("no"));
     assert_eq!(rejected, Err("no"));
     assert_eq!(*reference.load(), 15);
+}
+
+#[test]
+fn test_try_update_with_drops_failed_round_and_returns_committed_result() {
+    let snapshot_drops = Arc::new(AtomicUsize::new(0));
+    let initial = Arc::new(TrackedSnapshot {
+        value: 1,
+        drops: Arc::clone(&snapshot_drops),
+    });
+    let competing = Arc::new(TrackedSnapshot {
+        value: 11,
+        drops: Arc::clone(&snapshot_drops),
+    });
+    let atomic = AtomicRef::new(Arc::clone(&initial));
+    drop(initial);
+    let calls = Cell::new(0);
+    let failed_result_drops = Arc::new(AtomicUsize::new(0));
+    let successful_result_drops = Arc::new(AtomicUsize::new(0));
+    let failed_candidate_drops = Arc::new(AtomicUsize::new(0));
+    let failed_candidate_weak = RefCell::new(None);
+    let successful_candidate = Arc::new(TrackedSnapshot {
+        value: 13,
+        drops: Arc::clone(&snapshot_drops),
+    });
+    let successful_candidate_weak = Arc::downgrade(&successful_candidate);
+    let returned = atomic.try_update_with(|current| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 1 {
+            atomic.store(Arc::clone(&competing));
+            let result = Arc::new(DropCounter {
+                drops: Arc::clone(&failed_result_drops),
+            });
+            let candidate = Arc::new(TrackedSnapshot {
+                value: 12,
+                drops: Arc::clone(&failed_candidate_drops),
+            });
+            *failed_candidate_weak.borrow_mut() = Some(Arc::downgrade(&candidate));
+            Ok::<_, ()>((candidate, result))
+        } else {
+            assert!(Arc::ptr_eq(current, &competing));
+            assert!(failed_candidate_weak
+                .borrow()
+                .as_ref()
+                .expect("first round stores failed candidate identity")
+                .upgrade()
+                .is_none());
+            assert_eq!(failed_candidate_drops.load(Ordering::Relaxed), 1);
+            assert_eq!(failed_result_drops.load(Ordering::Relaxed), 1);
+            assert_eq!(snapshot_drops.load(Ordering::Relaxed), 1);
+            let result = Arc::new(DropCounter {
+                drops: Arc::clone(&successful_result_drops),
+            });
+            Ok((Arc::clone(&successful_candidate), result))
+        }
+    });
+
+    assert_eq!(calls.get(), 2);
+    let returned = returned.expect("second callback commits");
+    assert_eq!(failed_result_drops.load(Ordering::Relaxed), 1);
+    assert_eq!(successful_result_drops.load(Ordering::Relaxed), 0);
+    assert!(successful_candidate_weak.upgrade().is_some());
+    assert!(Arc::ptr_eq(&atomic.load(), &successful_candidate));
+    assert_eq!(atomic.load().value, 13);
+    drop(returned);
+    assert_eq!(successful_result_drops.load(Ordering::Relaxed), 1);
 }
 
 #[test]
@@ -478,6 +565,7 @@ fn test_try_update_reference_retries_then_rejects_after_deterministic_race() {
 
     assert!(result.is_err());
     assert_eq!(calls.get(), 2);
+    assert!(matches!(&result, Err(observed) if Arc::ptr_eq(observed, &competing)));
     assert!(Arc::ptr_eq(&atomic.load(), &competing));
 }
 
@@ -501,6 +589,7 @@ fn test_try_update_and_get_reference_retries_then_rejects_after_deterministic_ra
 
     assert!(result.is_err());
     assert_eq!(calls.get(), 2);
+    assert!(matches!(&result, Err(observed) if Arc::ptr_eq(observed, &competing)));
     assert!(Arc::ptr_eq(&atomic.load(), &competing));
 }
 
