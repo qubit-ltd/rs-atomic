@@ -185,7 +185,7 @@ fn test_try_update_with_drops_failed_round_and_returns_committed_result() {
     let failed_candidate_drops = Arc::new(AtomicUsize::new(0));
     let failed_candidate_weak = RefCell::new(None);
     let successful_candidate = Arc::new(TrackedSnapshot {
-        value: 13,
+        value: 12,
         drops: Arc::clone(&snapshot_drops),
     });
     let successful_candidate_weak = Arc::downgrade(&successful_candidate);
@@ -226,7 +226,7 @@ fn test_try_update_with_drops_failed_round_and_returns_committed_result() {
     assert_eq!(successful_result_drops.load(Ordering::Relaxed), 0);
     assert!(successful_candidate_weak.upgrade().is_some());
     assert!(Arc::ptr_eq(&atomic.load(), &successful_candidate));
-    assert_eq!(atomic.load().value, 13);
+    assert_eq!(atomic.load().value, 12);
     drop(returned);
     assert_eq!(successful_result_drops.load(Ordering::Relaxed), 1);
 }
