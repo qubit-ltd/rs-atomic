@@ -204,8 +204,10 @@ impl<T> AtomicRef<T> {
     /// # Parameters
     ///
     /// * `f` - Builds a replacement snapshot from the observed Arc; contention
-    ///   may call it again after CAS failure. A failed candidate is dropped
-    ///   before retrying with the newly observed snapshot.
+    ///   may call it again after CAS failure. A callback panic leaves that
+    ///   attempt uncommitted. On CAS failure, the candidate and previous
+    ///   observation are dropped before retrying with the newly observed Arc;
+    ///   a destructor panic in either drop stops the retry.
     ///
     /// # Returns
     ///

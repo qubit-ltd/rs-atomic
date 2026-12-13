@@ -207,13 +207,13 @@ fn reserve(next: &Atomic<u64>, n: u64) -> Result<std::ops::Range<u64>, u64> {
 | 整数和 bool | `as_std_atomic(&self)` | `&std::sync::atomic::AtomicU64`、`&std::sync::atomic::AtomicBool` |
 | f32、f64 | `as_std_bits(&self)` | 分别为 `&std::sync::atomic::AtomicU32`、`&std::sync::atomic::AtomicU64` |
 
-std 原子类型仅在对应宽度受目标支持时可用；128 位类型使用 `portable-atomic`，没有匹配的 std 原子访问器。浮点 `as_std_bits()` 返回底层整数位原子，不是 std 浮点原子。portable fallback 可能使用锁。跨平台泛型代码不能假设这些访问器存在。计数器和引用不暴露后端。
+本 crate 要求目标支持 8、16、32、64 位和指针宽度的原子操作。`as_std_atomic()` 仅适用于由受支持的 std 标量原子支持的类型；浮点 `as_std_bits()` 返回底层 std 整数位原子，不是 std 浮点原子。128 位类型使用 `portable-atomic`，没有 std 原子访问器；portable fallback 可能使用锁。跨平台泛型代码不能假设这些访问器存在。计数器和引用不暴露后端。
 
 ## 6. 标量运算
 
 ### 6.1 整数
 
-表中 `x` 是本次观察值，`delta` 与存储同型。除标明返回新值外，均返回旧值。泛型 `Atomic<T>` 的 `fetch_add/sub` 对整数和浮点数共用，采用默认顺序；表中其余整数专属操作仅在相应具体特化上可用。支持的整数 `Rmw` 视图提供对应有序操作，不扩展为每个方法的 ordering 变体。所有整数类型遵循相同规则，debug 与 release 行为一致。
+表中 `x` 是本次观察值，`delta` 与存储同型。除标明返回新值外，均返回旧值。泛型 `Atomic<T>` 的 `fetch_add/sub` 仅在 `T: AtomicNumber` 且 `T::Primitive: AtomicNumberOps<Value = T>` 时可用，对整数和浮点数共用并采用默认顺序。整数和浮点数的有序加减适用于支持相应操作的具体实现；泛型有序视图尚未实现。表中其余整数专属操作仅在相应具体特化上可用。所有整数类型遵循相同规则，debug 与 release 行为一致。
 
 | 方法族 | 候选或拒绝规则 | 结果 |
 | --- | --- | --- |
@@ -222,8 +222,8 @@ std 原子类型仅在对应宽度受目标支持时可用；128 位类型使用
 | `try_fetch_inc/dec()`、`try_fetch_add/sub(delta)` | checked 加减，越界拒绝 | Result<T,T> |
 | `try_inc/dec_and_get()`、`try_add/sub_and_get(delta)` | 同上，返回新值 | Result<T,T> |
 | `fetch_saturating_add/sub(delta)` | 同类型的 saturating 运算 | T |
-| `try_fetch_inc_up_to(limit)` | checked_add(1) 成功且候选 ≤ limit | Result<T,T> |
-| `try_fetch_dec_down_to(floor)` | checked_sub(1) 成功且候选 ≥ floor | Result<T,T> |
+| `try_fetch_inc_up_to(limit)`（有符号和无符号） | checked_add(1) 成功且候选 ≤ limit；候选可等于 limit，极值溢出仍拒绝 | Result<T,T> |
+| `try_fetch_dec_down_to(floor)`（有符号和无符号） | checked_sub(1) 成功且候选 ≥ floor；候选可等于 floor，极值溢出仍拒绝 | Result<T,T> |
 | 无符号 `try_fetch_add_up_to(delta, limit)` | checked_add 成功且候选 ≤ limit | Result<T,T> |
 | 无符号 `try_fetch_sub_down_to(delta, floor)` | checked_sub 成功且候选 ≥ floor | Result<T,T> |
 | `fetch_and/or/xor(mask)`、`fetch_not()` | 位运算 | T |

@@ -16,6 +16,12 @@
 //! underlying integer bit storage. The 128-bit aliases use `portable-atomic`
 //! and do not expose std atomic accessors. Portable fallbacks may use locks
 //! when the target lacks native atomic instructions.
+//!
+//! This crate requires target support for 8-, 16-, 32-, and 64-bit atomics and
+//! pointer-width atomics. `as_std_atomic` is available only for types backed by
+//! a supported standard scalar atomic. Float `as_std_bits` accessors expose
+//! their standard integer bit storage; the 128-bit portable-atomic types have
+//! no standard-library atomic accessor.
 
 #[macro_use]
 mod macros;
