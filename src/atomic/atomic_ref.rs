@@ -11,6 +11,8 @@
 //! Provides an easy-to-use atomic reference type whose synchronization follows
 //! the default strategy of `ArcSwap`. This backend may use stronger ordering
 //! than primitive atomics and does not promise a globally newest snapshot.
+//! During an update retry, dropping the failed candidate or previous snapshot
+//! may panic before the closure is called again.
 
 use std::fmt;
 use std::sync::Arc;
@@ -40,8 +42,10 @@ use arc_swap::Guard;
 /// likewise transfer that observation to the caller. Update callbacks compute
 /// candidates before CAS; a callback panic leaves that attempt uncommitted,
 /// contention may invoke it again, and other writes or callback side effects
-/// are not rolled back. Returned `Arc`s and guards keep snapshots alive for
-/// their ownership or guard lifetime.
+/// are not rolled back. On a failed update attempt, releasing its candidate
+/// and replacing its snapshot can run destructors before the next callback;
+/// either destructor may panic and stop the retry. Returned `Arc`s and guards
+/// keep snapshots alive for their ownership or guard lifetime.
 ///
 /// # Implementation Details
 ///
@@ -439,7 +443,9 @@ impl<T> AtomicRef<T> {
     /// The closure may be called more than once when concurrent updates cause
     /// CAS retries. A closure panic leaves its current attempt uncommitted, but
     /// does not roll back other writes or side effects performed by the
-    /// closure.
+    /// closure. After a failed CAS, releasing the candidate and replacing the
+    /// previous snapshot may run destructors before the next callback; either
+    /// destructor can panic and stop the retry.
     ///
     /// # Type Parameters
     ///
@@ -489,6 +495,9 @@ impl<T> AtomicRef<T> {
     /// does not roll back other writes or side effects performed by the
     /// closure. A successful replacement may release the old stored reference
     /// after commit; its destructor can panic after the update has committed.
+    /// After a failed CAS, releasing the candidate clone and replacing the
+    /// previous snapshot may run destructors before the next callback; either
+    /// destructor can panic and stop the retry.
     ///
     /// # Type Parameters
     ///
@@ -542,7 +551,9 @@ impl<T> AtomicRef<T> {
     /// The closure may be called more than once when concurrent updates cause
     /// CAS retries. A closure panic leaves its current attempt uncommitted, but
     /// does not roll back other writes or side effects performed by the
-    /// closure.
+    /// closure. After a failed CAS, releasing the candidate and replacing the
+    /// previous snapshot may run destructors before the next callback; either
+    /// destructor can panic and stop the retry.
     ///
     /// # Type Parameters
     ///
@@ -603,6 +614,9 @@ impl<T> AtomicRef<T> {
     /// does not roll back other writes or side effects performed by the
     /// closure. A successful replacement may release the old stored reference
     /// after commit; its destructor can panic after the update has committed.
+    /// After a failed CAS, releasing the candidate clone and replacing the
+    /// previous snapshot may run destructors before the next callback; either
+    /// destructor can panic and stop the retry.
     ///
     /// # Type Parameters
     ///

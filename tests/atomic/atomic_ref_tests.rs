@@ -7,10 +7,14 @@
 // =============================================================================
 
 use std::cell::Cell;
-use std::sync::Arc;
+use std::panic::catch_unwind;
+use std::panic::panic_any;
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
@@ -19,6 +23,136 @@ use qubit_atomic::AtomicRef;
 
 use super::support::DropTracked;
 use super::support::TestData;
+
+struct DropPanicOnce {
+    source: &'static str,
+    armed: AtomicBool,
+}
+
+impl DropPanicOnce {
+    fn armed(source: &'static str) -> Self {
+        Self {
+            source,
+            armed: AtomicBool::new(true),
+        }
+    }
+
+    fn inert(source: &'static str) -> Self {
+        Self {
+            source,
+            armed: AtomicBool::new(false),
+        }
+    }
+}
+
+impl Drop for DropPanicOnce {
+    fn drop(&mut self) {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            panic_any(self.source);
+        }
+    }
+}
+
+fn panic_source<T>(result: &Result<T, Box<dyn std::any::Any + Send>>) -> Option<&'static str> {
+    result
+        .as_ref()
+        .err()?
+        .downcast_ref::<&'static str>()
+        .copied()
+}
+
+#[test]
+fn test_compare_set_candidate_drop_panic_keeps_original_reference() {
+    let current = Arc::new(DropPanicOnce::inert("current"));
+    let wrong = Arc::new(DropPanicOnce::inert("wrong"));
+    let atomic = AtomicRef::new(Arc::clone(&current));
+    let candidate = Arc::new(DropPanicOnce::armed("failed candidate"));
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        atomic.compare_set(&wrong, candidate);
+    }));
+
+    assert_eq!(panic_source(&result), Some("failed candidate"));
+    assert!(Arc::ptr_eq(&atomic.load(), &current));
+}
+
+#[test]
+fn test_store_old_value_drop_panic_occurs_after_publication() {
+    let old = Arc::new(DropPanicOnce::armed("stored old value"));
+    let new = Arc::new(DropPanicOnce::inert("stored new value"));
+    let atomic = AtomicRef::new(old);
+
+    let result = catch_unwind(AssertUnwindSafe(|| atomic.store(Arc::clone(&new))));
+
+    assert_eq!(panic_source(&result), Some("stored old value"));
+    assert!(Arc::ptr_eq(&atomic.load(), &new));
+}
+
+#[test]
+fn test_update_callback_panic_leaves_candidate_unpublished() {
+    let current = Arc::new(DropPanicOnce::inert("current"));
+    let candidate = Arc::new(DropPanicOnce::inert("candidate"));
+    let atomic = AtomicRef::new(Arc::clone(&current));
+
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        atomic.fetch_update(|_| {
+            let _candidate = Arc::clone(&candidate);
+            panic_any("update callback");
+        });
+    }));
+
+    assert_eq!(panic_source(&result), Some("update callback"));
+    assert!(Arc::ptr_eq(&atomic.load(), &current));
+    assert!(!Arc::ptr_eq(&atomic.load(), &candidate));
+}
+
+#[test]
+fn test_retry_drop_panics_stop_before_callback_reinvocation() {
+    let competing = Arc::new(DropPanicOnce::inert("competing"));
+
+    let candidate_atomic = AtomicRef::new(Arc::new(DropPanicOnce::inert("initial")));
+    let candidate_calls = Cell::new(0);
+    let candidate_competing = Arc::clone(&competing);
+    let candidate_result = catch_unwind(AssertUnwindSafe(|| {
+        candidate_atomic.fetch_update(|_| {
+            candidate_calls.set(candidate_calls.get() + 1);
+            candidate_atomic.store(Arc::clone(&candidate_competing));
+            Arc::new(DropPanicOnce::armed("retry candidate"))
+        });
+    }));
+
+    assert_eq!(panic_source(&candidate_result), Some("retry candidate"));
+    assert_eq!(candidate_calls.get(), 1);
+    assert!(Arc::ptr_eq(&candidate_atomic.load(), &competing));
+
+    let snapshot_initial = Arc::new(DropPanicOnce::armed("retry snapshot"));
+    let snapshot_atomic = AtomicRef::new(snapshot_initial);
+    let snapshot_calls = Cell::new(0);
+    let snapshot_competing = Arc::clone(&competing);
+    let snapshot_result = catch_unwind(AssertUnwindSafe(|| {
+        snapshot_atomic.fetch_update(|_| {
+            snapshot_calls.set(snapshot_calls.get() + 1);
+            snapshot_atomic.store(Arc::clone(&snapshot_competing));
+            Arc::new(DropPanicOnce::inert("discarded candidate"))
+        });
+    }));
+
+    assert_eq!(panic_source(&snapshot_result), Some("retry snapshot"));
+    assert_eq!(snapshot_calls.get(), 1);
+    assert!(Arc::ptr_eq(&snapshot_atomic.load(), &competing));
+}
+
+fn has_complete_swap_history(initial: i32, edges: &[(i32, i32)], final_value: i32) -> bool {
+    let mut remaining = edges.to_vec();
+    let mut current = initial;
+    while !remaining.is_empty() {
+        let Some(index) = remaining.iter().position(|(old, _)| *old == current) else {
+            return false;
+        };
+        current = remaining.remove(index).1;
+    }
+    current == final_value
+}
 
 #[test]
 fn test_compare_set_accepts_reinstalled_same_arc() {
@@ -795,23 +929,31 @@ fn test_swap_updates_value_concurrently() {
     for value in values.iter().skip(1) {
         let atomic = atomic.clone();
         let new_value = Arc::clone(value);
-        let handle = thread::spawn(move || atomic.swap(new_value));
+        let handle = thread::spawn(move || {
+            let old_value = atomic.swap(Arc::clone(&new_value));
+            (old_value, new_value)
+        });
         handles.push(handle);
     }
 
-    let mut history = vec![];
+    let mut edges = Vec::with_capacity(WRITES);
     for handle in handles {
-        history.push(handle.join().expect("swap thread should complete"));
+        let (old, new) = handle.join().expect("swap thread should complete");
+        let old_index = *old as usize;
+        let new_index = *new as usize;
+        assert!(Arc::ptr_eq(&old, &values[old_index]));
+        assert!(Arc::ptr_eq(&new, &values[new_index]));
+        edges.push((*old, *new));
     }
 
-    history.push(atomic.load());
-    for observed in &history {
-        let index = **observed as usize;
-        assert!(Arc::ptr_eq(observed, &values[index]));
-    }
-    let mut numbers = history.iter().map(|observed| **observed).collect::<Vec<_>>();
-    numbers.sort_unstable();
-    assert_eq!(numbers, (0..=WRITES as i32).collect::<Vec<_>>());
+    let final_value = atomic.load();
+    assert!(Arc::ptr_eq(&final_value, &values[*final_value as usize]));
+    assert!(has_complete_swap_history(0, &edges, *final_value));
+}
+
+#[test]
+fn test_swap_history_rejects_disconnected_edges() {
+    assert!(!has_complete_swap_history(0, &[(0, 1), (2, 2)], 1));
 }
 
 #[test]
