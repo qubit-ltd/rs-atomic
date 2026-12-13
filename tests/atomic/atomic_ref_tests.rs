@@ -128,10 +128,7 @@ fn test_retry_drop_panics_stop_before_callback_reinvocation() {
         let _ = candidate_atomic.fetch_update(|_| {
             candidate_calls.set(candidate_calls.get() + 1);
             candidate_atomic.store(Arc::clone(&candidate_competing));
-            Arc::new(DropPanicOnce::with_arm(
-                "retry candidate",
-                Arc::clone(&candidate_arm),
-            ))
+            Arc::new(DropPanicOnce::with_arm("retry candidate", Arc::clone(&candidate_arm)))
         });
     }));
 
