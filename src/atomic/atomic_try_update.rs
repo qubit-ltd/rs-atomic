@@ -10,6 +10,10 @@
 //!
 //! Defines ordered conditional updates for primitive integer backends.
 
+#[cfg(test)]
+use std::cell::Cell;
+#[cfg(test)]
+use std::cell::RefCell;
 use std::sync::atomic::AtomicI8;
 use std::sync::atomic::AtomicI16;
 use std::sync::atomic::AtomicI32;
@@ -24,11 +28,6 @@ use std::sync::atomic::Ordering;
 
 use portable_atomic::AtomicI128;
 use portable_atomic::AtomicU128;
-
-#[cfg(test)]
-use std::cell::Cell;
-#[cfg(test)]
-use std::cell::RefCell;
 
 #[cfg(test)]
 thread_local! {
@@ -57,9 +56,7 @@ fn record_observation(set_order: Ordering, fetch_order: Ordering, committed: boo
     OBSERVATION_ENABLED.with(|enabled| {
         if enabled.get() {
             OBSERVATIONS.with(|observations| {
-                observations
-                    .borrow_mut()
-                    .push((set_order, fetch_order, committed));
+                observations.borrow_mut().push((set_order, fetch_order, committed));
             });
         }
     });
@@ -167,9 +164,9 @@ impl_portable_atomic_try_update!(AtomicI128 => i128, AtomicU128 => u128);
 mod tests {
     use std::sync::atomic::Ordering;
 
+    use super::OBSERVATION_ENABLED;
     use super::disable_observation;
     use super::enable_observation;
-    use super::OBSERVATION_ENABLED;
     use super::take_observations;
     use crate::Atomic;
     use crate::AtomicCount;
@@ -205,10 +202,7 @@ mod tests {
 
         assert_eq!(count.try_dec(), Ok(0));
         assert_eq!(count.load(), 0);
-        assert_eq!(
-            take_observations(),
-            vec![(Ordering::AcqRel, Ordering::Acquire, true)]
-        );
+        assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, true)]);
 
         observation.disable();
     }
@@ -220,10 +214,7 @@ mod tests {
 
         assert_eq!(count.try_dec(), Err(0));
         assert_eq!(count.load(), 0);
-        assert_eq!(
-            take_observations(),
-            vec![(Ordering::AcqRel, Ordering::Acquire, false)]
-        );
+        assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, false)]);
 
         observation.disable();
     }
@@ -233,15 +224,9 @@ mod tests {
         let mut observation = ObservationGuard::enable();
         let atomic = Atomic::<u64>::new(7);
 
-        assert_eq!(
-            atomic.try_update_with(|value| Ok::<_, ()>((value, value))),
-            Ok(7)
-        );
+        assert_eq!(atomic.try_update_with(|value| Ok::<_, ()>((value, value))), Ok(7));
         assert_eq!(atomic.load(), 7);
-        assert_eq!(
-            take_observations(),
-            vec![(Ordering::AcqRel, Ordering::Acquire, true)]
-        );
+        assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, true)]);
 
         observation.disable();
     }
@@ -260,10 +245,7 @@ mod tests {
         nested_observation.disable();
 
         assert_eq!(atomic.fetch_update(|value| value), 7);
-        assert_eq!(
-            take_observations(),
-            vec![(Ordering::AcqRel, Ordering::Acquire, true)]
-        );
+        assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, true)]);
 
         observation.disable();
         prior_observation.disable();

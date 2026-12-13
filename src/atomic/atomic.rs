@@ -89,10 +89,11 @@ mod trait_impls;
 /// while the convenience [`compare_and_exchange`](Self::compare_and_exchange)
 /// returns the observed value directly. Weak `compare_and_exchange_weak`
 /// returns `Result<old, actual>` so a spurious failure is distinguishable.
-/// Boolean `set_if_false` and `set_if_true` remain convenience methods returning
-/// `Result<(), actual>`; use conditional update when a different transition is
-/// needed. Removed legacy spellings and wrapper entry points are not aliases in
-/// the current API; see the migration guide for their replacements.
+/// Boolean `set_if_false` and `set_if_true` remain convenience methods
+/// returning `Result<(), actual>`; use conditional update when a different
+/// transition is needed. Removed legacy spellings and wrapper entry points are
+/// not aliases in the current API; see the migration guide for their
+/// replacements.
 ///
 /// Integer arithmetic operations intentionally follow Rust atomic integer
 /// semantics and wrap on overflow and underflow. Use [`crate::AtomicCount`] or
