@@ -16,7 +16,7 @@ struct Pointee {
 }
 
 #[test]
-fn pointer_wrapper_preserves_addresses_and_slot_contracts() {
+fn test_pointer_wrapper_preserves_addresses_and_slot_contracts() {
     loom::model(|| {
         let mut first = Pointee {
             _label: String::from("first"),
@@ -72,7 +72,7 @@ fn pointer_wrapper_preserves_addresses_and_slot_contracts() {
 }
 
 #[test]
-fn raw_loom_pointer_operations_share_wrapper_state() {
+fn test_raw_loom_pointer_operations_share_wrapper_state() {
     loom::model(|| {
         let mut first = Pointee {
             _label: String::from("raw-first"),
