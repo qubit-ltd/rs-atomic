@@ -171,7 +171,7 @@ signed_bounded_contract_tests!(isize_bounded_updates, LoomAtomicIsize, isize);
 signed_bounded_contract_tests!(i64_bounded_updates, LoomAtomicI64, i64);
 
 #[test]
-fn two_threads_increment_and_return_associated_results() {
+fn test_two_threads_increment_and_return_associated_results() {
     loom::model(|| {
         use loom::sync::Arc;
         use loom::thread;
@@ -214,7 +214,7 @@ fn two_threads_increment_and_return_associated_results() {
 }
 
 #[test]
-fn integer_dispatch_preserves_same_value_native_and_derived_updates() {
+fn test_integer_dispatch_preserves_same_value_native_and_derived_updates() {
     loom::model(|| {
         use qubit_atomic_loom::RmwOrder;
 

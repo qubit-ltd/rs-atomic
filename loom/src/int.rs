@@ -369,7 +369,7 @@ mod tests {
     use crate::{Ordering, RmwOrder};
 
     #[test]
-    fn integer_dispatch_forwards_native_and_update_orderings_once() {
+    fn test_integer_dispatch_forwards_native_and_update_orderings_once() {
         let policies = [
             (RmwOrder::Relaxed, Ordering::Relaxed, Ordering::Relaxed),
             (RmwOrder::Acquire, Ordering::Acquire, Ordering::Acquire),
