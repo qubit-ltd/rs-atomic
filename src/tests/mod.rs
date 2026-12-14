@@ -6,5 +6,4 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-mod atomic_count_model_tests;
-mod atomic_models_tests;
+mod atomic_count_ordering_tests;

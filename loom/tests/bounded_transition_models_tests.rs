@@ -9,22 +9,20 @@
 use loom::model::Builder;
 use loom::model::model;
 use loom::sync::Arc;
-use loom::sync::atomic::AtomicUsize;
-use loom::sync::atomic::Ordering;
+use qubit_atomic_loom::LoomAtomicUsize;
+use qubit_atomic_loom::Ordering;
 use loom::thread;
 
-use crate::atomic::rmw_order::RmwOrder;
-use crate::atomic::transition::add_up_to;
-use crate::atomic::transition::sub_down_to;
+use qubit_atomic::RmwOrder;
 
 // The publication case bounds Loom to 100 branch steps and two preemptions;
 // these small histories do not model unbounded executions.
 
-fn add_once(value: &AtomicUsize, delta: usize, limit: usize) -> Result<usize, usize> {
+fn add_once(value: &LoomAtomicUsize, delta: usize, limit: usize) -> Result<usize, usize> {
     let (success, failure) = RmwOrder::AcqRel.pair();
     let mut old = value.load(failure);
     loop {
-        let Some(next) = add_up_to(old, delta, limit) else {
+        let Some(next) = old.checked_add(delta).filter(|&n| n <= limit) else {
             return Err(old);
         };
         match value.compare_exchange_weak(old, next, success, failure) {
@@ -34,11 +32,11 @@ fn add_once(value: &AtomicUsize, delta: usize, limit: usize) -> Result<usize, us
     }
 }
 
-fn sub_once(value: &AtomicUsize, delta: usize, floor: usize) -> Result<usize, usize> {
+fn sub_once(value: &LoomAtomicUsize, delta: usize, floor: usize) -> Result<usize, usize> {
     let (success, failure) = RmwOrder::AcqRel.pair();
     let mut old = value.load(failure);
     loop {
-        let Some(next) = sub_down_to(old, delta, floor) else {
+        let Some(next) = old.checked_sub(delta).filter(|&n| n >= floor) else {
             return Err(old);
         };
         match value.compare_exchange_weak(old, next, success, failure) {
@@ -51,7 +49,7 @@ fn sub_once(value: &AtomicUsize, delta: usize, floor: usize) -> Result<usize, us
 #[test]
 fn test_bounded_add_race_from_six_has_one_winner() {
     model(|| {
-        let value = Arc::new(AtomicUsize::new(6));
+        let value = Arc::new(LoomAtomicUsize::new(6));
         let left = Arc::clone(&value);
         let right = Arc::clone(&value);
         let a = thread::spawn(move || add_once(&left, 3, 10));
@@ -66,7 +64,7 @@ fn test_bounded_add_race_from_six_has_one_winner() {
 #[test]
 fn test_competing_decrements_from_one_cannot_underflow() {
     model(|| {
-        let value = Arc::new(AtomicUsize::new(1));
+        let value = Arc::new(LoomAtomicUsize::new(1));
         let left = Arc::clone(&value);
         let right = Arc::clone(&value);
         let a = thread::spawn(move || sub_once(&left, 1, 0));
@@ -84,8 +82,8 @@ fn test_zero_after_last_decrement_publishes_both_writes() {
     builder.preemption_bound = Some(2);
     builder.max_branches = 100;
     builder.check(|| {
-        let count = Arc::new(AtomicUsize::new(2));
-        let data = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
+        let count = Arc::new(LoomAtomicUsize::new(2));
+        let data = Arc::new([LoomAtomicUsize::new(0), LoomAtomicUsize::new(0)]);
         let mut workers = Vec::new();
         for index in 0..2 {
             let count = Arc::clone(&count);
@@ -115,7 +113,7 @@ fn test_zero_after_last_decrement_publishes_both_writes() {
 #[test]
 fn test_competing_range_allocations_do_not_overlap() {
     model(|| {
-        let next = Arc::new(AtomicUsize::new(0));
+        let next = Arc::new(LoomAtomicUsize::new(0));
         let first = Arc::clone(&next);
         let second = Arc::clone(&next);
         let a = thread::spawn(move || add_once(&first, 3, 10));
@@ -129,7 +127,7 @@ fn test_competing_range_allocations_do_not_overlap() {
 #[test]
 fn test_weak_cas_retries_after_competing_increment() {
     model(|| {
-        let value = Arc::new(AtomicUsize::new(0));
+        let value = Arc::new(LoomAtomicUsize::new(0));
         let a_value = Arc::clone(&value);
         let b_value = Arc::clone(&value);
         let a = thread::spawn(move || add_once(&a_value, 1, 10));

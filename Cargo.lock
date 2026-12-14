@@ -419,7 +419,6 @@ version = "0.19.0"
 dependencies = [
  "arc-swap",
  "criterion",
- "loom",
  "portable-atomic",
 ]
 
