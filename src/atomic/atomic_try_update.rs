@@ -44,13 +44,7 @@ pub(crate) fn enable_cas_dispatch_observation() {
 
 #[cfg(test)]
 pub(crate) fn take_cas_dispatch_observations() -> Vec<(bool, Ordering, Ordering)> {
-    CAS_DISPATCHES.with(|dispatches| {
-        dispatches
-            .borrow_mut()
-            .as_mut()
-            .map(std::mem::take)
-            .unwrap_or_default()
-    })
+    CAS_DISPATCHES.with(|dispatches| dispatches.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default())
 }
 
 #[cfg(test)]

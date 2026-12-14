@@ -74,7 +74,8 @@ fn test_reference_count_loop_rejection_does_not_compare_exchange() {
 }
 
 // The injected same-value failure checks reference-loop retry behavior; it is
-// not evidence that the production backend generated a spurious weak-CAS failure.
+// not evidence that the production backend generated a spurious weak-CAS
+// failure.
 #[test]
 fn test_reference_count_loop_recomputes_same_input_after_injected_failure() {
     let mut update_inputs = Vec::new();

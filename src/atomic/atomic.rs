@@ -628,7 +628,8 @@ where
     /// Panics if `f` panics. A callback-body panic before commit leaves that
     /// attempt uncommitted. A by-value value captured by `f` can panic during
     /// destruction after a normal callback return and successful commit; the
-    /// panic then does not reveal whether the atomic was updated. The regression
+    /// panic then does not reveal whether the atomic was updated. The
+    /// regression
     /// test `test_update_callback_capture_drop_panic_keeps_successful_commit`
     /// covers this behavior. Writes already performed by `f` or other threads
     /// are not rolled back.
@@ -678,7 +679,8 @@ where
     /// Panics if `f` panics. A callback-body panic before commit leaves that
     /// attempt uncommitted. A by-value value captured by `f` can panic during
     /// destruction after a normal callback return and successful commit; the
-    /// panic then does not reveal whether the atomic was updated. The regression
+    /// panic then does not reveal whether the atomic was updated. The
+    /// regression
     /// test `test_update_callback_capture_drop_panic_keeps_successful_commit`
     /// covers this behavior. Writes already performed by `f` or other threads
     /// are not rolled back.
