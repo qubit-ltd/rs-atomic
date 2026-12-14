@@ -211,7 +211,7 @@ assert_eq!(balance.try_sub(-2), Ok(5));
 assert_eq!(AtomicSignedCount::new(isize::MIN).try_dec(), Err(isize::MIN));
 ```
 
-An arithmetic rejection, whether returned as `Err(observed)` or reported by a panic, means this call made no write. The error or panic reports the value observed by this attempt, not a later value: for example, a decrement rejected at zero can still report `0` even if another thread increments immediately afterward. Concurrent callers may still change the value. If cleanup needs to release a count during destruction, handle the checked error explicitly to avoid unwinding on an underflow.
+An arithmetic rejection, whether returned as `Err(observed)` or reported by a panic, means this call did not commit a write. The reported observation belongs to the rejected attempt and may be stale by the time the result or panic is seen: a decrement rejected after observing zero can report `0` even if another thread increments before the call returns. Other callers may change the current value. If cleanup needs to release a count during destruction, handle the checked error explicitly to avoid unwinding on an underflow.
 
 ## Claim one-time work with a flag
 
@@ -308,7 +308,7 @@ assert_eq!(batch_size.try_update_and_get(|n| (n > 0).then_some(0)), Ok(0));
 assert_eq!(batch_size.try_fetch_update(|n| (n > 0).then_some(1)), Err(0));
 ```
 
-Contention can invalidate a candidate and cause another closure call. A panic in the callback body leaves that attempt uncommitted. A captured-by-value destructor can instead panic after the callback returns normally and its candidate commits; storage then retains the candidate, and the caller cannot infer from the panic whether the write took effect. Writes already made by other calls or by the callback itself remain in effect. A same-value candidate can commit, a rejection ends the call, and a CAS failure can retry with a new observation.
+Contention can invalidate a candidate and cause another closure call. A panic in the callback body leaves that attempt uncommitted. A captured-by-value destructor can instead panic after the callback returns normally and its candidate commits; the commit is not rolled back, though a later write, including a same-thread `store` from that destructor, can change the current value before it is observed. Writes already made by other calls or by the callback itself remain in effect. A same-value candidate can commit, a rejection ends the call, and a CAS failure can retry with a new observation.
 
 ### Choose an ordering for the protocol
 
@@ -473,9 +473,9 @@ assert_eq!(metric.try_update_and_get(|current| {
 
 ## Migrate from legacy atomic APIs
 
-A value loaded from an atomic and passed to `AtomicRef::new(current.load())` becomes the initial snapshot of a new, independent container. To let several owners observe updates to the same container, wrap that `AtomicRef` in `Arc` and use `Arc::clone` on the outer `Arc`; cloning the loaded payload does not share the container.
+The old `AtomicRef::fork()` maps to `AtomicRef::new(current.load())`, which uses the loaded value as the initial snapshot of a new, independent container. The old `ArcAtomic*` shared-owner wrappers map to `Arc::new(...)` and `Arc::clone` on the outer `Arc`; pass an existing `Arc` to share the same container. Cloning the loaded payload does not share the container.
 
-For scalar atomics, `as_std_atomic()` borrows the same standard integer or boolean atomic storage, and `as_std_bits()` borrows the integer storage underlying a float. Coordinate direct and wrapper accesses under one ordering protocol. These accessors are not available for every backend; 128-bit values are available only when the target/backend supports them and do not expose these standard-library accessors. Consult the target-specific API for the exact 128-bit accessors and bounds.
+For scalar atomics, the former `inner()` access to backend storage maps to `as_std_atomic()` for supported integer and boolean types, or `as_std_bits()` for float bit storage. These accessors are not available for every backend. The 128-bit types use `portable-atomic`, may fall back to locks, and have no standard-library borrow accessor.
 
 ## Initialize statics and use target-specific access
 

@@ -58,7 +58,8 @@ macro_rules! impl_count_rmw {
             /// Increments by one and returns the committed new value.
             ///
             /// Checked arithmetic is performed before commit; an overflow
-            /// rejection leaves storage unchanged. The underlying weak-CAS
+            /// rejection means this call does not commit a write. Its reported observation may
+            /// be stale by return. The underlying weak-CAS
             /// update may retry after any weak-CAS failure, including spurious failure;
             /// contention can also cause retries, using the selected ordering.
             ///
@@ -87,8 +88,10 @@ macro_rules! impl_count_rmw {
             ///
             /// # Panics
             ///
-            /// Panics if decrement is outside the type's range; no update is
-            /// committed by this call.
+            /// Panics if this call observes a value at the type's lower bound
+            /// and rejects the decrement. This call does not commit a write;
+            /// another operation may change the counter before or after the
+            /// panic.
             pub fn dec(self) -> $ty {
                 self.try_dec()
                     .unwrap_or_else(|v| panic!("counter underflow at {v}"))
@@ -141,11 +144,15 @@ macro_rules! impl_count_rmw {
             /// # Returns
             ///
             /// `Ok(new)` after commit or `Err(observed)` if increment is out of
-            /// range. Rejection does not write; contention can cause retries.
+            /// range. This call does not commit a write on rejection; its
+            /// reported observation may be stale by return; contention can cause
+            /// retries.
+            ///
             /// # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
-            /// rejected. Rejection performs no write. The update may be retried
+            /// rejected. This call does not commit a write on rejection; its
+            /// reported observation may be stale by return. The update may be retried
             /// after any weak-CAS failure, including a spurious failure;
             /// contention can also cause retries.
             pub fn try_inc(self) -> Result<$ty, $ty> {
@@ -157,11 +164,15 @@ macro_rules! impl_count_rmw {
             /// # Returns
             ///
             /// `Ok(new)` after commit or `Err(observed)` if decrement is out of
-            /// range. Rejection does not write; contention can cause retries.
+            /// range. Rejection means this call does not commit a write, and
+            /// the reported observation may be stale by return; contention can
+            /// cause retries.
+            ///
             /// # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
-            /// rejected. Rejection performs no write. The update may be retried
+            /// rejected. This call does not commit a write on rejection; its
+            /// reported observation may be stale by return. The update may be retried
             /// after any weak-CAS failure, including a spurious failure;
             /// contention can also cause retries.
             pub fn try_dec(self) -> Result<$ty, $ty> {
@@ -177,12 +188,16 @@ macro_rules! impl_count_rmw {
             /// # Returns
             ///
             /// `Ok(new)` after commit or `Err(observed)` if arithmetic is out
-            /// of range. Failure leaves storage unchanged. Any weak-CAS failure,
-            /// including spurious failure, may retry; contention can also cause
-            /// retries. # Errors
+            /// of range. Rejection means this call does not commit a write, and
+            /// the reported observation may be stale by return. Any weak-CAS
+            /// failure, including spurious failure, may retry; contention can
+            /// also cause retries.
+            ///
+            /// # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
-            /// rejected. Rejection performs no write. The update may be retried
+            /// rejected. This call does not commit a write on rejection; its
+            /// reported observation may be stale by return. The update may be retried
             /// after any weak-CAS failure, including a spurious failure;
             /// contention can also cause retries.
             pub fn try_add(self, delta: $ty) -> Result<$ty, $ty> {
@@ -198,12 +213,16 @@ macro_rules! impl_count_rmw {
             /// # Returns
             ///
             /// `Ok(new)` after commit or `Err(observed)` if arithmetic is out
-            /// of range. Failure leaves storage unchanged. Any weak-CAS failure,
-            /// including spurious failure, may retry; contention can also cause
-            /// retries. # Errors
+            /// of range. Rejection means this call does not commit a write, and
+            /// the reported observation may be stale by return. Any weak-CAS
+            /// failure, including spurious failure, may retry; contention can
+            /// also cause retries.
+            ///
+            /// # Errors
             ///
             /// Returns the observed value in `Err` when the checked update is
-            /// rejected. Rejection performs no write. The update may be retried
+            /// rejected. This call does not commit a write on rejection; its
+            /// reported observation may be stale by return. The update may be retried
             /// after any weak-CAS failure, including a spurious failure;
             /// contention can also cause retries.
             pub fn try_sub(self, delta: $ty) -> Result<$ty, $ty> {
@@ -231,10 +250,12 @@ impl CountRmw<'_, usize> {
     /// # Returns
     ///
     /// `Ok(new)` if committed, otherwise `Err(observed)`.
+    ///
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write. The update may be retried after
+    /// rejected. This call does not commit a write on rejection; its reported
+            /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_inc_up_to(self, limit: usize) -> Result<usize, usize> {
@@ -252,10 +273,13 @@ impl CountRmw<'_, usize> {
     /// # Returns
     ///
     /// `Ok(new)` if committed, otherwise `Err(observed)`; rejection does not
-    /// write. # Errors
+    /// write.
+    ///
+    /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write. The update may be retried after
+    /// rejected. This call does not commit a write on rejection; its reported
+            /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_dec_down_to(self, floor: usize) -> Result<usize, usize> {
@@ -276,10 +300,13 @@ impl CountRmw<'_, usize> {
     /// # Returns
     ///
     /// `Ok(new)` if committed, or `Err(observed)` on overflow or bound
-    /// rejection. # Errors
+    /// rejection.
+    ///
+    /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write. The update may be retried after
+    /// rejected. This call does not commit a write on rejection; its reported
+            /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_add_up_to(self, delta: usize, limit: usize) -> Result<usize, usize> {
@@ -302,10 +329,13 @@ impl CountRmw<'_, usize> {
     /// # Returns
     ///
     /// `Ok(new)` if committed, or `Err(observed)` on underflow or bound
-    /// rejection. # Errors
+    /// rejection.
+    ///
+    /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write. The update may be retried after
+    /// rejected. This call does not commit a write on rejection; its reported
+            /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_sub_down_to(self, delta: usize, floor: usize) -> Result<usize, usize> {

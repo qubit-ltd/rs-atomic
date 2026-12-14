@@ -225,7 +225,9 @@ impl AtomicSignedCount {
     ///
     /// # Panics
     ///
-    /// Panics if the value is `isize::MIN`; this operation does not modify it.
+    /// Panics if this call observes `isize::MIN` and rejects the decrement.
+    /// This call does not commit a write; another operation may change the
+    /// counter before or after the panic.
     pub fn dec(&self) -> isize {
         self.try_dec()
             .unwrap_or_else(|v| panic!("atomic signed counter underflow at {v}"))
@@ -278,12 +280,16 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `Ok(new)` after commit or `Err(observed)` if increment would overflow.
-    /// Rejection leaves storage unchanged. Any failed weak CAS, including a
+    /// This call does not commit a write on rejection; its reported
+    /// observation may be stale by return. Any failed weak CAS, including a
     /// spurious failure, may retry using the observed value; contention can
-    /// also cause retries. # Errors
+    /// also cause retries.
+    ///
+    /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write. The update may be retried after
+    /// rejected. This call does not commit a write on rejection; its reported
+    /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_inc(&self) -> Result<isize, isize> {
@@ -294,13 +300,15 @@ impl AtomicSignedCount {
     ///
     /// # Returns
     ///
-    /// `Ok(new)` after commit or `Err(observed)` if decrement would underflow.
-    /// Rejection leaves storage unchanged; the returned observation may be
-    /// stale by the time this method returns.
+    /// `Ok(new)` after commit or `Err(observed)` if this call observes
+    /// `isize::MIN` and rejects the decrement. Rejection means this call does
+    /// not commit a write; the reported observation may be stale by return.
+    ///
     /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write. The update may be retried after
+    /// rejected. This call does not commit a write on rejection; its reported
+    /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_dec(&self) -> Result<isize, isize> {
@@ -316,12 +324,16 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `Ok(new)` if checked addition commits, or `Err(observed)` if it would
-    /// overflow or underflow. Rejection does not write. Any weak-CAS failure,
+    /// overflow or underflow. This call does not commit a write on rejection;
+    /// the reported observation may be stale by return. Any weak-CAS failure,
     /// including spurious failure, may retry; contention can also cause
-    /// retries. # Errors
+    /// retries.
+    ///
+    /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write. The update may be retried after
+    /// rejected. This call does not commit a write on rejection; its reported
+    /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_add(&self, delta: isize) -> Result<isize, isize> {
@@ -337,12 +349,16 @@ impl AtomicSignedCount {
     /// # Returns
     ///
     /// `Ok(new)` if checked subtraction commits, or `Err(observed)` if it would
-    /// overflow or underflow. Rejection does not write. Any weak-CAS failure,
+    /// overflow or underflow. This call does not commit a write on rejection;
+    /// the reported observation may be stale by return. Any weak-CAS failure,
     /// including spurious failure, may retry; contention can also cause
-    /// retries. # Errors
+    /// retries.
+    ///
+    /// # Errors
     ///
     /// Returns the observed value in `Err` when the checked update is
-    /// rejected. Rejection performs no write. The update may be retried after
+    /// rejected. This call does not commit a write on rejection; its reported
+    /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_sub(&self, delta: isize) -> Result<isize, isize> {
