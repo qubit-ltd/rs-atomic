@@ -566,8 +566,10 @@ RMW 或比较交换，因此内存序效果也会保留。
 | `rmw(RmwOrder::Release)` 视图 | 依具体方法返回 | Release（CAS 失败序为 Relaxed） |
 
 生产环境中的静态值可用 `AtomicBool::const_new(false)` 初始化。若要穷举并发交错，
-请使用独立的 `qubit-atomic-loom` 包，见 [Loom 指南](../loom/README.zh_CN.md)。
-调用方通过构建配置选择生产类型或模型类型；本 crate 没有用于切换后端的 feature。
+请使用仓库 [`loom/` 目录](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)
+中的独立 `qubit-atomic-loom` 包，操作说明见 [Loom 指南](https://github.com/qubit-ltd/rs-atomic/blob/main/loom/README.zh_CN.md)。
+模型包不会打入生产 crate 归档。调用方通过构建配置选择生产类型或模型类型；本 crate
+没有用于切换后端的 feature。
 
 ## 使用 Loom 检查并发行为
 
@@ -599,7 +601,8 @@ fn main() {
 ```
 
 在仓库中验证模型包可运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom`。
-该包是 workspace 成员，也包含在源码包清单中；其 `publish = false`，因此不会作为
-crates.io 依赖发布。生产调用方从 crates.io 引入 `qubit-atomic`。Loom 应只放在
-开发依赖中；生产 crate 不依赖 Loom，也没有 Loom feature。独立包的类型清单、裸访问器、
-指针安全条件和能力边界见 [loom/README.md](../loom/README.md)。
+该包可从仓库的 [`loom/` 目录](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)
+获取，不会打入生产 crate 归档。它声明了 `publish = false`，因此不是 crates.io
+依赖。生产调用方从 crates.io 引入 `qubit-atomic`。Loom 应只放在开发依赖中；生产
+crate 不依赖 Loom，也没有 Loom feature。独立包的类型清单、裸访问器、指针安全条件和
+能力边界见仓库中的 [Loom README](https://github.com/qubit-ltd/rs-atomic/blob/main/loom/README.zh_CN.md)。

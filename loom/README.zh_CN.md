@@ -83,4 +83,4 @@ Loom 0.7.3 的弱比较交换会委托给强比较交换，因此此后端不会
 
 ## 打包边界
 
-生产包的清单包含 `/loom/**` 和 `/doc/**`，因此源码包会带上本指南及模型源码。`qubit-atomic-loom` 自身设置了 `publish = false`，它是 workspace 和本地路径包，不是独立发布的 crate。生产依赖及生产示例不应依赖模型包。下游开发时使用本地路径；若已发布的应用需要长期维护模型依赖，应自行 vendor 或 fork 源码。
+模型包位于仓库的 [`loom/` 目录](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)，不会包含在生产 `qubit-atomic` crate 归档中。`qubit-atomic-loom` 设置了 `publish = false`；请从仓库 checkout 中通过 workspace 或本地路径使用。生产依赖和生产示例不要引入模型包。若应用需要在本仓库之外长期维护并发模型，可以自行 vendor 或 fork 这份源码。
