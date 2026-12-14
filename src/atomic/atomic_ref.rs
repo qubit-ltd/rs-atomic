@@ -23,7 +23,11 @@ use super::snapshot_guard::SnapshotGuard;
 /// Atomically publishes shared snapshots while readers retain stable versions.
 ///
 /// Each read observes one initialized allocation. Replacing it does not destroy
-/// a value while an owned Arc or `SnapshotGuard` still holds that snapshot.
+/// a value while an owned Arc or `SnapshotGuard` still holds that snapshot. In
+/// update methods, a callback-body panic before publication leaves its candidate
+/// uncommitted. A captured value's destructor may panic after the callback returns
+/// normally and publication succeeds; the candidate then remains stored, but the
+/// caller cannot infer from the panic alone whether publication occurred.
 ///
 /// # Type Parameters
 ///
@@ -160,10 +164,13 @@ impl<T> AtomicRef<T> {
     /// leaves its attempt uncommitted. When a comparison fails, the candidate
     /// is dropped and the newly observed snapshot becomes the next attempt's
     /// input; a destructor panic while dropping the candidate or releasing the
-    /// prior observation stops retries. On success, the replaced snapshot is
-    /// returned, so it remains owned across return while the local observation
-    /// is released. Any destructor panic after publication leaves the commit in
-    /// place.
+    /// prior observation stops retries. If the callback returns a candidate
+    /// normally but a captured-by-value destructor panics during cleanup after
+    /// the CAS succeeds, the candidate remains published and the caller cannot
+    /// infer from the panic alone whether the write took effect. On success, the
+    /// replaced snapshot is returned, so it remains owned across return while
+    /// the local observation is released. Any destructor panic after publication
+    /// leaves the commit in place.
     ///
     /// # Type Parameters
     ///

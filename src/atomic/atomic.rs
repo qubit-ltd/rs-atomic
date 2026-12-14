@@ -141,9 +141,9 @@ mod trait_impls;
 /// assert!(flag.load());
 /// ```
 ///
-/// An ordered boolean bitwise update can use the general update operation. It
-/// returns the old value; the selected ordering applies to the RMW, and the
-/// callback may run more than once if a compare-exchange attempt is retried.
+/// An ordered boolean bitwise update can use the RMW view. It returns the old
+/// value and performs the operation even when the value stays the same, so the
+/// selected ordering still applies.
 ///
 /// ```rust
 /// use qubit_atomic::atomic::RmwOrder;
@@ -151,7 +151,7 @@ mod trait_impls;
 ///
 /// let flag = Atomic::new(true);
 /// let mask = false;
-/// let old = flag.rmw(RmwOrder::AcqRel).fetch_update(|old| old & mask);
+/// let old = flag.rmw(RmwOrder::AcqRel).fetch_and(mask);
 /// assert!(old);
 /// assert!(!flag.load());
 /// ```
@@ -625,8 +625,11 @@ where
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. That attempt performs no update, but writes that
-    /// `f` or other threads already performed are not rolled back.
+    /// A panic from the callback body occurs before commit, so that attempt
+    /// performs no update; other writes are not rolled back. A captured value's
+    /// destructor can panic after the callback returns and the candidate commits.
+    /// The candidate remains stored, and the panic alone does not reveal whether
+    /// the write took effect.
     ///
     /// # Examples
     ///
@@ -670,8 +673,11 @@ where
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. That attempt performs no update, but writes that
-    /// `f` or other threads already performed are not rolled back.
+    /// A panic from the callback body occurs before commit, so that attempt
+    /// performs no update; other writes are not rolled back. A captured value's
+    /// destructor can panic after the callback returns and the candidate commits.
+    /// The candidate remains stored, and the panic alone does not reveal whether
+    /// the write took effect.
     ///
     /// # Examples
     ///

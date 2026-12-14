@@ -41,11 +41,13 @@ Run the package's own tests from the repository root with `cargo +1.100.1 test -
 
 ## Types and shared operations
 
+The model package inherits its target support requirements from `qubit-atomic`: the target must support 8-, 16-, 32-, and 64-bit atomics and pointer-width atomics. The table below describes which exported types are available within that package-level requirement.
+
 The root exports these containers and matching borrowed RMW views:
 
 | Type | Available targets | Type-specific operations |
 | --- | --- | --- |
-| `LoomAtomicBool`, `LoomBoolRmw` | All Loom atomic targets | `fetch_and/or/xor/not/set/clear`, `set_if_false`, `set_if_true`, plus Loom `fetch_nand` through the native accessor |
+| `LoomAtomicBool`, `LoomBoolRmw` | All Loom atomic targets | `fetch_and/or/xor/not/set/clear`, `set_if_false`, `set_if_true`, and direct `fetch_nand` on both the container and its view (via Loom's native operation) |
 | `LoomAtomicU8/U16/U32/Usize` and `LoomU8Rmw/U16Rmw/U32Rmw/UsizeRmw` | Targets supporting each primitive | Integer arithmetic, bitwise, min/max, checked, saturating, and bounded operations corresponding to production scalar APIs |
 | `LoomAtomicI8/I16/I32/Isize` and matching `Loom*Rmw` views | Targets supporting each primitive | Signed integer operations corresponding to production scalar APIs |
 | `LoomAtomicU64/I64`, `LoomU64Rmw/I64Rmw` | Only with `cfg(target_has_atomic = "64")` | Same integer families as other widths |
@@ -73,7 +75,7 @@ For operations not covered by the wrapper, `as_loom_atomic()` borrows the same u
 
 `LoomAtomicPtr<T>` transfers pointer values only. It does not dereference a pointer, allocate or free the pointee, or own its lifetime. The application must keep every dereferenced object alive for every thread and schedule that may use its address, and must enforce aliasing and mutation rules independently. Models can compare addresses without dereferencing them. `with_mut` is available for integer and pointer wrappers only while the caller has exclusive `&mut` access; it grants access to the atomic slot, not to a pointer's pointee. `into_inner` consumes the container and returns its value.
 
-`unsync_load` is unsafe and inherits Loom's requirement that no other thread access the atomic while the load occurs. Prefer ordered `load` methods in concurrent code. The model crate re-exports Loom's `Ordering`, `fence`, and `spin_loop_hint` for use in model tests.
+`unsync_load` is unsafe and inherits Loom's backend requirement that no other thread access the atomic while the load occurs. A prior unsynchronized access can also invalidate a raw read; merely scheduling accesses at separate times does not establish safety. Use ordered operations to establish synchronization. Prefer ordered `load` methods in concurrent code. The model crate re-exports Loom's `Ordering`, `fence`, and `spin_loop_hint` for use in model tests.
 
 ## Modeling boundaries
 

@@ -249,7 +249,7 @@ assert_eq!(refresh.set_if_true(false), Err(false));
 assert_eq!(refresh.set_if_false(true), Ok(()));
 ```
 
-需要显式内存序时，布尔类型可以用 `rmw(order).swap(new)` 或 `rmw(order).compare_exchange(expected, new)`。有序的逻辑修改可以写成 `rmw(order).fetch_update(|old| old & mask)`，并遵守更新闭包的重试规则。
+需要为布尔逻辑操作选择显式内存序时，可通过 `rmw(order)` 调用，例如 `flag.rmw(RmwOrder::AcqRel).fetch_and(mask)`。这些方法返回旧值；即使值保持不变，仍会执行读改写并保留所选内存序。
 
 ### 读取比较交换结果
 
@@ -308,7 +308,7 @@ assert_eq!(batch_size.try_update_and_get(|n| (n > 0).then_some(0)), Ok(0));
 assert_eq!(batch_size.try_fetch_update(|n| (n > 0).then_some(1)), Err(0));
 ```
 
-竞争可能让候选失效，库会重新执行闭包。闭包 panic 时该轮尚未提交，其他调用或闭包自身已经完成的写入依然有效。候选相等、显式拒绝和比较交换失败是不同的结果，分别对应等值提交、结束调用和按新观察值重试。
+竞争可能让候选失效，库会重新执行闭包。回调函数体在提交前 panic 时，该轮候选尚未提交。按值捕获对象也可能在回调正常返回后、候选提交成功后析构并 panic；此时存储仍是候选值，调用方无法仅凭 panic 判断写入是否生效。其他调用或回调自身已经完成的写入依然有效。候选相等、显式拒绝和比较交换失败分别对应等值提交、结束调用和按新观察值重试。
 
 ### 根据同步协议选择内存序
 
@@ -512,7 +512,7 @@ assert_eq!(f32::from_bits(bits), 1.25);
 
 先区分观察值、业务错误和 panic。比较交换返回 `Err(observed)` 时，可用该观察值重新计算；弱 CAS 还允许虚假失败。有界更新或数值检查返回 `Err(observed)` 时，先核对观察值、增量和阈值，单纯重试相同参数可能继续失败。使用 `try_update_with` 时，应用定义错误类型，可一并返回拒绝原因和观察数据，例如发号器的 `Unavailable { next }`。
 
-如果调用 panics，检查是计数越界、闭包本身失败，还是引用载荷或临时结果的析构失败。计数越界和闭包自身 panic 都表示相关尝试未提交。引用 CAS 失败后，候选快照或先前观察值的析构 panic 会中止重试。成功发布后，释放旧快照也可能在返回前 panic，此时提交已经生效。需要重试外部业务操作时，应基于业务的幂等或恢复协议判断，原子操作的结果只覆盖其单个容器。
+如果调用 panic，检查是计数越界、回调函数体失败，还是按值捕获对象、引用载荷或临时结果析构失败。计数越界及提交前的回调函数体 panic 表示该轮尝试未提交。若按值捕获对象在回调正常返回后析构并 panic，候选可能已经提交；存储仍保留候选值，不能仅凭 panic 判断写入是否生效。引用 CAS 失败后，候选快照或先前观察值的析构 panic 会中止重试。成功发布后，释放旧快照也可能在返回前 panic，此时提交已经生效。需要重试外部业务操作时，应基于业务的幂等或恢复协议判断，原子操作的结果只覆盖其单个容器。
 
 ## 适用范围与性能
 
@@ -547,12 +547,12 @@ assert_eq!(f32::from_bits(bits), 1.25);
 use qubit_atomic::{Atomic, RmwOrder};
 
 let ready = Atomic::new(false);
-assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
+assert!(!ready.rmw(RmwOrder::AcqRel).fetch_or(true));
 assert!(ready.fetch_clear()); // 默认 AcqRel
 assert!(!ready.load());       // 默认 Acquire
 ```
 
-`fetch_and`、`fetch_or`、`fetch_xor`、`fetch_not`、`fetch_set` 和 `fetch_clear`
+有序的 `fetch_and`、`fetch_or`、`fetch_xor`、`fetch_not`、`fetch_set` 和 `fetch_clear`
 都返回操作前的值。`set_if_false(new)` 和 `set_if_true(new)` 执行一次强比较交换：
 成功返回 `Ok(())`，失败返回 `Err(observed)`。即使新旧值相同，方法仍会执行对应的
 RMW 或比较交换，因此内存序效果也会保留。
