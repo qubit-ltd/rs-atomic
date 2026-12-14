@@ -27,8 +27,8 @@ where
     /// Integer arithmetic wraps on overflow. This method is available when
     /// `T: AtomicNumber` and `T::Primitive: AtomicNumberOps<Value = T>`, for
     /// integer and floating-point values supported by that backend. It uses the
-    /// default read-modify-write ordering. Explicitly ordered add operations are
-    /// available on [`Rmw`](super::super::rmw::Rmw) views for concrete integer
+    /// default read-modify-write ordering. Explicitly ordered add operations
+    /// are available on [`Rmw`](super::super::rmw::Rmw) views for concrete integer
     /// and floating-point implementations supported by their backends.
     ///
     /// # Parameters

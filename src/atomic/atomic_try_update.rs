@@ -198,7 +198,6 @@ mod tests {
         assert_eq!(count.try_dec(), Ok(0));
         assert_eq!(count.load(), 0);
         assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, true)]);
-
     }
 
     #[test]
@@ -209,7 +208,6 @@ mod tests {
         assert_eq!(count.try_dec(), Err(0));
         assert_eq!(count.load(), 0);
         assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, false)]);
-
     }
 
     #[test]
@@ -220,7 +218,6 @@ mod tests {
         assert_eq!(atomic.try_update_with(|value| Ok::<_, ()>((value, value))), Ok(7));
         assert_eq!(atomic.load(), 7);
         assert_eq!(take_observations(), vec![(Ordering::AcqRel, Ordering::Acquire, true)]);
-
     }
 
     #[test]

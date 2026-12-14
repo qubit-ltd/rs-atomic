@@ -73,13 +73,13 @@ mod trait_impls;
 ///
 /// Generic `fetch_add` and `fetch_sub` are shared by numeric values when `T`
 /// implements [`crate::AtomicNumber`] and its primitive backend implements
-/// `AtomicNumberOps<Value = T>`. These methods use the default read-modify-write
-/// ordering; ordered add/sub operations apply to concrete integer and float
-/// implementations on [`Rmw`] views, subject to each operation's backend
-/// support. Integer-only checked, saturating, bounded, bitwise, min/max and
-/// increment/decrement operations are implemented for concrete integer
-/// specializations; ordered integer arithmetic is available where supported.
-/// This does not create an ordered variant for every method.
+/// `AtomicNumberOps<Value = T>`. These methods use the default
+/// read-modify-write ordering; ordered add/sub operations apply to concrete
+/// integer and float implementations on [`Rmw`] views, subject to each
+/// operation's backend support. Integer-only checked, saturating, bounded,
+/// bitwise, min/max and increment/decrement operations are implemented for
+/// concrete integer specializations; ordered integer arithmetic is available
+/// where supported. This does not create an ordered variant for every method.
 ///
 /// The bounded increment/decrement methods are available for signed and
 /// unsigned integers. Their candidate may equal the bound, but checked
