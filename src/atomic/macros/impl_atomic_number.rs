@@ -1321,7 +1321,15 @@ macro_rules! impl_atomic_number {
                 success: Ordering,
                 failure: Ordering,
             ) -> Result<$value_type, $value_type> {
-                self.inner.compare_exchange(current, new, success, failure)
+                let result = self.inner.compare_exchange(current, new, success, failure);
+                #[cfg(test)]
+                $crate::atomic::atomic_try_update::record_cas_dispatch(
+                    true,
+                    success,
+                    failure,
+                    result.is_ok(),
+                );
+                result
             }
 
             #[inline]
@@ -1332,7 +1340,15 @@ macro_rules! impl_atomic_number {
                 success: Ordering,
                 failure: Ordering,
             ) -> Result<$value_type, $value_type> {
-                self.inner.compare_exchange_weak(current, new, success, failure)
+                let result = self.inner.compare_exchange_weak(current, new, success, failure);
+                #[cfg(test)]
+                $crate::atomic::atomic_try_update::record_cas_dispatch(
+                    false,
+                    success,
+                    failure,
+                    result.is_ok(),
+                );
+                result
             }
 
             #[inline]

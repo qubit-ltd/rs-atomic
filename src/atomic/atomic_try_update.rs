@@ -30,6 +30,49 @@ use portable_atomic::AtomicU128;
 #[cfg(test)]
 thread_local! {
     static OBSERVATIONS: RefCell<Option<Vec<(Ordering, Ordering, bool)>>> = const { RefCell::new(None) };
+    static CAS_DISPATCHES: RefCell<Option<Vec<(bool, Ordering, Ordering, bool)>>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn record_cas_dispatch(
+    strong: bool,
+    success: Ordering,
+    failure: Ordering,
+    committed: bool,
+) {
+    CAS_DISPATCHES.with(|dispatches| {
+        if let Some(dispatches) = dispatches.borrow_mut().as_mut() {
+            dispatches.push((strong, success, failure, committed));
+        }
+    });
+}
+
+#[cfg(test)]
+fn enable_cas_dispatch_observation() {
+    CAS_DISPATCHES.with(|dispatches| {
+        let mut dispatches = dispatches.borrow_mut();
+        assert!(
+            dispatches.is_none(),
+            "CAS dispatch observation is already active"
+        );
+        *dispatches = Some(Vec::new());
+    });
+}
+
+#[cfg(test)]
+fn take_cas_dispatches() -> Vec<(bool, Ordering, Ordering, bool)> {
+    CAS_DISPATCHES.with(|dispatches| {
+        dispatches
+            .borrow_mut()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    })
+}
+
+#[cfg(test)]
+fn disable_cas_dispatch_observation() {
+    CAS_DISPATCHES.with(|dispatches| *dispatches.borrow_mut() = None);
 }
 
 #[cfg(test)]
@@ -169,13 +212,31 @@ mod tests {
     use std::panic::AssertUnwindSafe;
     use std::sync::atomic::Ordering;
 
+    use super::disable_cas_dispatch_observation;
     use super::disable_observation;
+    use super::enable_cas_dispatch_observation;
     use super::enable_observation;
+    use super::take_cas_dispatches;
     use super::take_observations;
     use crate::Atomic;
     use crate::AtomicCount;
 
     struct ObservationGuard;
+
+    struct CasDispatchObservationGuard;
+
+    impl CasDispatchObservationGuard {
+        fn enable() -> Self {
+            enable_cas_dispatch_observation();
+            Self
+        }
+    }
+
+    impl Drop for CasDispatchObservationGuard {
+        fn drop(&mut self) {
+            disable_cas_dispatch_observation();
+        }
+    }
 
     impl ObservationGuard {
         fn enable() -> Self {
@@ -269,5 +330,67 @@ mod tests {
                 (Ordering::Release, Ordering::Relaxed, false),
             ]
         );
+    }
+
+    #[test]
+    fn test_strong_cas_dispatch_retries_only_with_strong_compare_exchange() {
+        let atomic = Atomic::<u64>::new(7);
+
+        {
+            let _dispatches = CasDispatchObservationGuard::enable();
+            assert_eq!(
+                atomic.try_update_with_strong_cas(|_| Err::<(u64, ()), _>("reject")),
+                Err("reject")
+            );
+            assert_eq!(atomic.load(), 7);
+            assert!(take_cas_dispatches().is_empty());
+        }
+
+        {
+            let _dispatches = CasDispatchObservationGuard::enable();
+            let panic = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                let _ = atomic
+                    .try_update_with_strong_cas::<(), (), _>(|_| panic!("callback panic"));
+            }));
+            assert!(panic.is_err());
+            assert_eq!(atomic.load(), 7);
+            assert!(take_cas_dispatches().is_empty());
+        }
+
+        {
+            let _dispatches = CasDispatchObservationGuard::enable();
+            assert_eq!(
+                atomic.try_update_with_strong_cas(|value| Ok::<_, ()>((value + 1, value))),
+                Ok(7)
+            );
+            assert_eq!(atomic.load(), 8);
+            assert_eq!(
+                take_cas_dispatches(),
+                vec![(true, Ordering::AcqRel, Ordering::Acquire, true)]
+            );
+        }
+
+        {
+            let _dispatches = CasDispatchObservationGuard::enable();
+            let mut first_attempt = true;
+            assert_eq!(
+                atomic.try_update_with_strong_cas(|value| {
+                    if first_attempt {
+                        first_attempt = false;
+                        atomic.store(value + 1);
+                    }
+                    Ok::<_, ()>((value + 1, value))
+                }),
+                Ok(9)
+            );
+            assert_eq!(atomic.load(), 10);
+            assert_eq!(
+                take_cas_dispatches(),
+                vec![
+                    (true, Ordering::AcqRel, Ordering::Acquire, false),
+                    (true, Ordering::AcqRel, Ordering::Acquire, true),
+                ]
+            );
+        }
     }
 }
