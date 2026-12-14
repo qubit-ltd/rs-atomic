@@ -12,6 +12,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 
 use qubit_atomic::Atomic;
+use qubit_atomic::RmwOrder;
 
 fn compare_set_weak_until_success(atomic: &Atomic<bool>, current: bool, new: bool) {
     for _ in 0..128 {
@@ -430,12 +431,18 @@ fn test_boolean_fetch_and_try_update_results() {
     assert!(atomic.load());
 
     let atomic = Atomic::<bool>::new(false);
-    assert_eq!(atomic.try_update_and_get(|current| Some(!current)), Ok(true));
+    assert_eq!(
+        atomic.try_update_and_get(|current| Some(!current)),
+        Ok(true)
+    );
     assert!(atomic.load());
     assert_eq!(atomic.try_update_and_get(|_| None), Err(true));
     assert!(atomic.load());
 
-    assert_eq!(atomic.try_update_and_get(|current| Some(!current)), Ok(false));
+    assert_eq!(
+        atomic.try_update_and_get(|current| Some(!current)),
+        Ok(false)
+    );
     assert!(!atomic.load());
     assert_eq!(atomic.try_update_and_get(|_| None), Err(false));
     assert!(!atomic.load());
@@ -486,4 +493,57 @@ fn test_concurrent_compare_and_set_weak() {
     assert!(flag.load());
     // At least one thread should succeed
     assert!(success_count.load(Ordering::Relaxed) >= 1);
+}
+
+#[test]
+fn test_ordered_boolean_rmw_truth_tables() {
+    let orders = [
+        RmwOrder::Relaxed,
+        RmwOrder::Acquire,
+        RmwOrder::Release,
+        RmwOrder::AcqRel,
+        RmwOrder::SeqCst,
+    ];
+
+    for order in orders {
+        for initial in [false, true] {
+            for operand in [false, true] {
+                let atomic = Atomic::new(initial);
+                assert_eq!(atomic.rmw(order).fetch_and(operand), initial);
+                assert_eq!(atomic.load(), initial & operand);
+
+                let atomic = Atomic::new(initial);
+                assert_eq!(atomic.rmw(order).fetch_or(operand), initial);
+                assert_eq!(atomic.load(), initial | operand);
+
+                let atomic = Atomic::new(initial);
+                assert_eq!(atomic.rmw(order).fetch_xor(operand), initial);
+                assert_eq!(atomic.load(), initial ^ operand);
+            }
+
+            let atomic = Atomic::new(initial);
+            assert_eq!(atomic.rmw(order).fetch_not(), initial);
+            assert_eq!(atomic.load(), !initial);
+
+            let atomic = Atomic::new(initial);
+            assert_eq!(atomic.rmw(order).fetch_set(), initial);
+            assert!(atomic.load());
+
+            let atomic = Atomic::new(initial);
+            assert_eq!(atomic.rmw(order).fetch_clear(), initial);
+            assert!(!atomic.load());
+
+            for candidate in [false, true] {
+                let atomic = Atomic::new(initial);
+                let expected = if !initial { Ok(()) } else { Err(initial) };
+                assert_eq!(atomic.rmw(order).set_if_false(candidate), expected);
+                assert_eq!(atomic.load(), if !initial { candidate } else { initial });
+
+                let atomic = Atomic::new(initial);
+                let expected = if initial { Ok(()) } else { Err(initial) };
+                assert_eq!(atomic.rmw(order).set_if_true(candidate), expected);
+                assert_eq!(atomic.load(), if initial { candidate } else { initial });
+            }
+        }
+    }
 }
