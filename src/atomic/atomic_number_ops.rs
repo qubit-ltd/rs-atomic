@@ -9,9 +9,11 @@
 //! # Atomic Number Operations Trait
 //!
 //! Defines the trait used by [`crate::Atomic<T>`] to delegate numeric
-//! operations to concrete backend implementations. Generic callers that use
-//! numeric methods on [`crate::Atomic<T>`] can name the backend capability in
-//! a `T::Primitive: AtomicNumberOps<Value = T>` bound.
+//! operations to concrete backend implementations. Callers that use this
+//! backend trait directly can express its relationship to a numeric value with
+//! a `T::Primitive: AtomicNumberOps<Value = T>` bound. Generic callers of
+//! [`crate::Atomic<T>`]'s `fetch_add` and `fetch_sub` methods only need
+//! [`crate::AtomicNumber`].
 
 use super::atomic_ops::AtomicOps;
 
@@ -93,8 +95,9 @@ pub trait AtomicNumberOps: AtomicOps {
     ///
     /// # Panics
     ///
-    /// Integer implementations panic if `divisor` is zero. Floating-point
-    /// implementations follow IEEE-754 division semantics.
+    /// Integer implementations panic if `divisor` is zero, before any update
+    /// is written. Floating-point implementations follow IEEE-754 division
+    /// semantics.
     #[must_use]
     fn fetch_div(&self, divisor: Self::Value) -> Self::Value;
 }
