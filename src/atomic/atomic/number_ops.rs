@@ -48,7 +48,6 @@ where
     /// operations are available on [`Rmw`](super::super::rmw::Rmw) views for
     /// concrete integer and floating-point implementations supported by their
     /// backends.
-
     /// # Parameters
     ///
     /// * `delta` - The decrement to subtract.
