@@ -589,7 +589,7 @@ A runnable model keeps all Loom atomics inside `loom::model`. The closure can be
 executed repeatedly under different schedules, so it should contain model setup
 and assertions rather than external side effects.
 
-```rust
+```text
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
 fn main() {
