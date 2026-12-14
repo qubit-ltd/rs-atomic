@@ -24,7 +24,7 @@ Construct model atomics inside the `loom::model` closure. Loom runs the closure 
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
 #[test]
-fn model_release_or_and_clear_example() {
+fn test_release_or_and_clear_compose_expected_boolean_state() {
     loom::model(|| {
         let ready = LoomAtomicBool::new(false);
         let count = LoomAtomicUsize::new(0);
@@ -37,7 +37,7 @@ fn model_release_or_and_clear_example() {
 }
 ```
 
-Run the named example from the repository root with `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests model_release_or_and_clear_example -- --exact`; run the full package suite with `cargo +1.100.1 test --locked -p qubit-atomic-loom`. For a downstream model, run the consuming package's test target with its usual Cargo command. Keep I/O, logging, and other irreversible work out of model closures because Loom may execute them repeatedly.
+Run the named example from the repository root with `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests test_release_or_and_clear_compose_expected_boolean_state -- --exact`; run the full package suite with `cargo +1.100.1 test --locked -p qubit-atomic-loom`. For a downstream model, run the consuming package's test target with its usual Cargo command. Keep I/O, logging, and other irreversible work out of model closures because Loom may execute them repeatedly.
 
 ## Types and shared operations
 

@@ -602,7 +602,7 @@ and assertions rather than external side effects.
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
 #[test]
-fn model_release_or_and_clear_example() {
+fn test_release_or_and_clear_compose_expected_boolean_state() {
     loom::model(|| {
         let ready = LoomAtomicBool::new(false);
         let count = LoomAtomicUsize::new(0);
@@ -615,7 +615,7 @@ fn model_release_or_and_clear_example() {
 }
 ```
 
-Run the named example with `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests model_release_or_and_clear_example -- --exact`; this executes one test.
+Run the named example with `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests test_release_or_and_clear_compose_expected_boolean_state -- --exact`; this executes one test.
 The package is available from the repository's [`loom/` directory](https://github.com/qubit-ltd/rs-atomic/tree/main/loom),
 not in the production crate archive. It declares `publish = false`, so it is not
 a crates.io dependency. Production consumers use `qubit-atomic` from crates.io.

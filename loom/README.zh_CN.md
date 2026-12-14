@@ -24,7 +24,7 @@ qubit-atomic-loom = { path = "../rs-atomic/loom", version = "^0.0" }
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
 #[test]
-fn model_release_or_and_clear_example() {
+fn test_release_or_and_clear_compose_expected_boolean_state() {
     loom::model(|| {
         let ready = LoomAtomicBool::new(false);
         let count = LoomAtomicUsize::new(0);
@@ -37,7 +37,7 @@ fn model_release_or_and_clear_example() {
 }
 ```
 
-在仓库根目录运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests model_release_or_and_clear_example -- --exact` 可执行具名示例；运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom` 可检查模型包完整测试。下游模型则使用调用方测试目标的常规 Cargo 命令。模型闭包可能重复执行，因此不要在其中放置 I/O、日志或其他不可重复的外部副作用。
+在仓库根目录运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests test_release_or_and_clear_compose_expected_boolean_state -- --exact` 可执行具名示例；运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom` 可检查模型包完整测试。下游模型则使用调用方测试目标的常规 Cargo 命令。模型闭包可能重复执行，因此不要在其中放置 I/O、日志或其他不可重复的外部副作用。
 
 ## 类型和共用操作
 

@@ -594,7 +594,7 @@ qubit-atomic-loom = { path = "../rs-atomic/loom" }
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
 #[test]
-fn model_release_or_and_clear_example() {
+fn test_release_or_and_clear_compose_expected_boolean_state() {
     loom::model(|| {
         let ready = LoomAtomicBool::new(false);
         let count = LoomAtomicUsize::new(0);
@@ -607,7 +607,7 @@ fn model_release_or_and_clear_example() {
 }
 ```
 
-运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests model_release_or_and_clear_example -- --exact` 可执行该具名示例，预期运行一个测试。
+运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests test_release_or_and_clear_compose_expected_boolean_state -- --exact` 可执行该具名示例，预期运行一个测试。
 该包可从仓库的 [`loom/` 目录](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)
 获取，不会打入生产 crate 归档。它声明了 `publish = false`，因此不是 crates.io
 依赖。生产调用方从 crates.io 引入 `qubit-atomic`。Loom 应只放在开发依赖中；生产
