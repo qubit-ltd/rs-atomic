@@ -507,7 +507,9 @@ where
     /// Compares and exchanges the value, returning the value seen before the
     /// operation.
     ///
-    /// If the return value equals `current`, the exchange succeeded.
+    /// For integer and boolean values, success is described by value
+    /// equality with `current`. For `f32` and `f64`, success is described by
+    /// bit equality with `current` instead.
     ///
     /// # Parameters
     ///
@@ -516,9 +518,10 @@ where
     ///
     /// # Returns
     ///
-    /// The value observed before the operation completed. If the returned
-    /// value equals `current`, the exchange succeeded; otherwise it is the
-    /// actual value that prevented the exchange.
+    /// The value observed before the operation completed. For integers and
+    /// `bool`, the comparison uses value equality; for `f32` and `f64`, it
+    /// uses bit equality. Thus, `0.0` and `-0.0` are different comparison
+    /// values, while NaNs with the same bits match.
     ///
     /// For `Atomic<f32>` and `Atomic<f64>`, CAS compares raw IEEE-754 bit
     /// patterns rather than [`PartialEq`]. A returned floating-point value
@@ -553,19 +556,24 @@ where
     ///
     /// # Returns
     ///
-    /// `Ok(previous)` when the value was replaced, or `Err(actual)` when the
-    /// comparison failed, including possible spurious failure.
+    /// `Ok(previous)` means the operation committed and replaced the value.
+    /// `Err(observed)` means it did not commit, whether the comparison found
+    /// a different value or the weak operation failed spuriously. In
+    /// particular, `Err(current)` (the expected value) is possible when the
+    /// observed value still matches it.
     ///
     /// # Errors
     ///
-    /// Returns `Err(actual)` with the observed value when the exchange fails.
-    /// A weak exchange may also return this error spuriously.
+    /// Returns `Err(observed)` with the value observed when the operation did
+    /// not commit. A weak exchange may return this error spuriously even when
+    /// `observed` matches `current`.
     ///
-    /// For `Atomic<f32>` and `Atomic<f64>`, the same caveat applies to raw-bit
-    /// equality: `0.0` and `-0.0` compare equal by [`PartialEq`] but are
-    /// different CAS values. Use [`compare_set_weak`](Self::compare_set_weak)
-    /// or compare [`to_bits`](f32::to_bits) values when distinguishing success
-    /// from failure matters.
+    /// For `Atomic<f32>` and `Atomic<f64>`, matching uses raw-bit equality:
+    /// `0.0` and `-0.0` have different bits, while NaNs with identical bits
+    /// match. [`to_bits`](f32::to_bits) describes the bit pattern used for
+    /// matching and the observed value; it does not indicate whether a weak
+    /// operation committed. Use the `Ok` or `Err` result for that signal:
+    /// even equal expected and observed bits can accompany a spurious `Err`.
     ///
     /// # Examples
     ///

@@ -213,7 +213,7 @@ fn reserve(next: &Atomic<u64>, n: u64) -> Result<std::ops::Range<u64>, u64> {
 
 ### 6.1 整数
 
-表中 `x` 是本次观察值，`delta` 与存储同型。除标明返回新值外，均返回旧值。泛型 `Atomic<T>` 的 `fetch_add/sub` 仅在 `T: AtomicNumber` 且 `T::Primitive: AtomicNumberOps<Value = T>` 时可用，对整数和浮点数共用并采用默认顺序。整数和浮点数的有序加减适用于支持相应操作的具体实现；泛型有序视图尚未实现。表中其余整数专属操作仅在相应具体特化上可用。所有整数类型遵循相同规则，debug 与 release 行为一致。
+表中 `x` 是本次观察值，`delta` 与存储同型。除标明返回新值外，均返回旧值。泛型 `Atomic<T>` 的 `fetch_add/sub` 仅在 `T: AtomicNumber` 且 `T::Primitive: AtomicNumberOps<Value = T>` 时可用，对整数和浮点数共用并采用默认顺序。整数和浮点数的有序加减适用于支持相应操作的具体实现。泛型有序视图的加减是早期提案，尚未实现，见[§6.1 整数](#61-整数)。表中其余整数专属操作仅在相应具体特化上可用。所有整数类型遵循相同规则，debug 与 release 行为一致。
 
 | 方法族 | 候选或拒绝规则 | 结果 |
 | --- | --- | --- |
