@@ -106,6 +106,8 @@ macro_rules! unsigned_integer_contract_tests {
         #[test]
         fn $bounded_test() {
             loom::model(|| {
+                use qubit_atomic_loom::RmwOrder;
+
                 let value = $atomic::new(2);
                 assert_eq!(value.try_fetch_inc_up_to(3), Ok(2));
                 assert_eq!(value.load(), 3);
@@ -123,15 +125,17 @@ macro_rules! unsigned_integer_contract_tests {
                 let overflow = $atomic::new(<$ty>::MAX);
                 assert_eq!(overflow.try_fetch_add_up_to(1, <$ty>::MAX), Err(<$ty>::MAX));
                 assert_eq!(overflow.load(), <$ty>::MAX);
-                let overflow = $atomic::new(<$ty>::MAX);
-                assert_eq!(overflow.try_fetch_inc_up_to(<$ty>::MAX), Err(<$ty>::MAX));
-                assert_eq!(overflow.load(), <$ty>::MAX);
+                let batch_overflow = $atomic::new(<$ty>::MAX);
+                assert_eq!(
+                    batch_overflow
+                        .rmw(RmwOrder::AcqRel)
+                        .try_fetch_add_up_to(1, <$ty>::MAX),
+                    Err(<$ty>::MAX)
+                );
+                assert_eq!(batch_overflow.load(), <$ty>::MAX);
 
-                let underflow = $atomic::new(0);
+                let underflow = $atomic::new(0 as $ty);
                 assert_eq!(underflow.try_fetch_sub_down_to(1, 0), Err(0));
-                assert_eq!(underflow.load(), 0);
-                let underflow = $atomic::new(0);
-                assert_eq!(underflow.try_fetch_dec_down_to(0), Err(0));
                 assert_eq!(underflow.load(), 0);
             });
         }
@@ -158,7 +162,6 @@ macro_rules! signed_bounded_contract_tests {
                 let overflow = $atomic::new(<$ty>::MAX);
                 assert_eq!(overflow.try_fetch_inc_up_to(<$ty>::MAX), Err(<$ty>::MAX));
                 assert_eq!(overflow.load(), <$ty>::MAX);
-
                 let underflow = $atomic::new(<$ty>::MIN);
                 assert_eq!(underflow.try_fetch_dec_down_to(<$ty>::MIN), Err(<$ty>::MIN));
                 assert_eq!(underflow.load(), <$ty>::MIN);

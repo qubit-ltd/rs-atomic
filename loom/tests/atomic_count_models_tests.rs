@@ -14,10 +14,9 @@ use qubit_atomic_loom::LoomAtomicUsize;
 use qubit_atomic_loom::Ordering;
 use qubit_atomic_loom::RmwOrder;
 
-// Reference implementation of the retry loop and ordering policy. These Loom
-// tests exercise this model, not the production count entrypoint or delegation.
-// Loom's weak-CAS model does not generate spurious failures, so these tests do
-// not claim to cover production spurious-failure behavior.
+// Reference implementation: explores count retry and ordering behavior under
+// Loom atomics. It does not exercise the production backend or model
+// production weak-CAS spurious failures.
 fn reference_try_update_atomic_count_with_ordering<T, L, C, F>(
     mut load: L,
     mut compare_exchange_weak: C,
@@ -81,7 +80,7 @@ fn loom_decrement_once(counter: &LoomAtomicUsize) -> Option<usize> {
 }
 
 #[test]
-fn test_loom_reference_increment_loop_returns_linearized_values_under_contention() {
+fn test_loom_reference_model_competing_increments_return_linearized_values() {
     model(|| {
         let counter = LoomArc::new(LoomAtomicUsize::new(0));
         let first_counter = LoomArc::clone(&counter);
@@ -101,7 +100,7 @@ fn test_loom_reference_increment_loop_returns_linearized_values_under_contention
 }
 
 #[test]
-fn test_loom_reference_decrement_loop_has_exact_results_under_contention() {
+fn test_loom_reference_model_competing_decrements_from_one_have_exact_results() {
     model(|| {
         let counter = LoomArc::new(LoomAtomicUsize::new(1));
         let first_counter = LoomArc::clone(&counter);
@@ -175,10 +174,10 @@ macro_rules! publication_test {
 }
 
 publication_test!(
-    test_loom_reference_unsigned_decrements_publish_zero_transition,
+    test_loom_reference_model_unsigned_decrements_publish_zero_transition,
     LoomAtomicUsize
 );
 publication_test!(
-    test_loom_reference_signed_decrements_publish_zero_transition,
+    test_loom_reference_model_signed_decrements_publish_zero_transition,
     LoomAtomicIsize
 );

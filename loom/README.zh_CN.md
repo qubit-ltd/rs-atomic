@@ -41,15 +41,13 @@ fn main() {
 
 ## 类型和共用操作
 
-根模块导出下列容器及对应的借用 RMW 视图：
+模型包继承 `qubit-atomic` 的目标支持要求：目标必须支持 8、16、32、64 位及指针宽度原子。下表列出在此包级要求内提供的类型。
 
-Loom 原子继承生产包的目标要求：平台须支持 8、16、32、64 位及指针宽度
-原子操作。下表还列出各类型的可用条件；例如 64 位包装器要求
-`cfg(target_has_atomic = "64")`。
+根模块导出下列容器及对应的借用 RMW 视图：
 
 | 类型 | 目标平台 | 专用操作 |
 | --- | --- | --- |
-| `LoomAtomicBool`、`LoomBoolRmw` | Loom 支持布尔原子的目标 | `fetch_and/or/xor/nand/not/set/clear`、`set_if_false`、`set_if_true` |
+| `LoomAtomicBool`、`LoomBoolRmw` | Loom 支持布尔原子的目标 | `fetch_and/or/xor/not/set/clear`、`set_if_false`、`set_if_true`；容器和视图均可直接调用 `fetch_nand`（通过 Loom 原生操作） |
 | `LoomAtomicU8/U16/U32/Usize` 和 `LoomU8Rmw/U16Rmw/U32Rmw/UsizeRmw` | 支持对应基础类型原子的目标 | 与生产标量对应的整数算术、位运算、min/max、检查式、饱和式和限值操作 |
 | `LoomAtomicI8/I16/I32/Isize` 及对应 `Loom*Rmw` 视图 | 支持对应基础类型原子的目标 | 与生产标量对应的有符号整数操作 |
 | `LoomAtomicU64/I64`、`LoomU64Rmw/I64Rmw` | 仅在 `cfg(target_has_atomic = "64")` 时提供 | 与其他宽度相同的整数操作族 |
@@ -71,13 +69,13 @@ where
 
 默认顺序与 `qubit-atomic` 一致：Acquire 读取、Release 写入、AcqRel RMW。比较交换失败默认使用 Acquire。`RmwOrder::pair()` 的映射为：Relaxed 对应 Relaxed/Relaxed，Acquire 对应 Acquire/Acquire，Release 对应 Release/Relaxed，AcqRel 对应 AcqRel/Acquire，SeqCst 对应 SeqCst/SeqCst。非 CAS RMW 只使用成功序。
 
-包装层没有覆盖所有原生操作时，可通过 `as_loom_atomic()` 借用同一个底层 Loom 原子，调用 Loom 原生操作并显式指定顺序，也可使用 Loom 原有签名的 `fetch_update` 和 `compare_and_swap`。布尔容器和 `LoomBoolRmw` 视图都直接提供 `fetch_nand`。直接访问与包装层调用必须遵循同一套同步协议。
+包装层没有覆盖所有原生操作时，可通过 `as_loom_atomic()` 借用同一个底层 Loom 原子，调用 Loom 原生操作并显式指定顺序，也可使用 Loom 原有签名的 `fetch_update` 和 `compare_and_swap`。直接访问与包装层调用必须遵循同一套同步协议。
 
 ## 指针和裸访问的安全要求
 
 `LoomAtomicPtr<T>` 只传递指针值，不会解引用、分配或释放指向对象，也不拥有其生命周期。应用必须确保所有可能执行的线程和调度中，被解引用的对象始终存活，并独立遵守别名与可变性规则。模型可以只比较地址而不解引用。整数和指针包装器提供的 `with_mut` 仅适用于调用方独占持有 `&mut` 的阶段；它只允许访问原子槽位，不会借出指针指向的对象。`into_inner` 会消耗容器并取出其中的值。
 
-`unsync_load` 遵循 Loom 后端的安全约定：读取期间没有其他线程访问该原子，且所有访问都满足 Rust 的同步要求。先前的未同步访问可能使之后的裸读无效，即使调度把两次访问错开；时间错开本身不会建立 happens-before 关系。并发代码优先使用有序 `load`。模型包还重导出 Loom 的 `Ordering`、`fence` 和 `spin_loop_hint`，便于编写模型测试。
+`unsync_load` 是不安全方法，沿用 Loom 后端的前提：读取期间没有其他线程访问该原子。先前未同步的访问也可能使裸读无效；仅将访问安排在不同时刻不足以建立安全前提。应使用有序操作建立同步，并发代码优先使用有序 `load`。模型包还重导出 Loom 的 `Ordering`、`fence` 和 `spin_loop_hint`，便于编写模型测试。
 
 ## 建模范围
 

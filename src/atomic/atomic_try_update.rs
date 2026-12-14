@@ -28,13 +28,25 @@ use portable_atomic::AtomicI128;
 use portable_atomic::AtomicU128;
 
 #[cfg(test)]
+type CasDispatch = (bool, Ordering, Ordering, bool);
+
+#[cfg(test)]
 thread_local! {
     static OBSERVATIONS: RefCell<Option<Vec<(Ordering, Ordering, bool)>>> = const { RefCell::new(None) };
-    static CAS_DISPATCHES: RefCell<Option<Vec<(bool, Ordering, Ordering)>>> = const { RefCell::new(None) };
+    static CAS_DISPATCHES: RefCell<Option<Vec<CasDispatch>>> = const { RefCell::new(None) };
 }
 
 #[cfg(test)]
-pub(crate) fn enable_cas_dispatch_observation() {
+pub(crate) fn record_cas_dispatch(strong: bool, success: Ordering, failure: Ordering, committed: bool) {
+    CAS_DISPATCHES.with(|dispatches| {
+        if let Some(dispatches) = dispatches.borrow_mut().as_mut() {
+            dispatches.push((strong, success, failure, committed));
+        }
+    });
+}
+
+#[cfg(test)]
+fn enable_cas_dispatch_observation() {
     CAS_DISPATCHES.with(|dispatches| {
         let mut dispatches = dispatches.borrow_mut();
         assert!(dispatches.is_none(), "CAS dispatch observation is already active");
@@ -43,21 +55,12 @@ pub(crate) fn enable_cas_dispatch_observation() {
 }
 
 #[cfg(test)]
-pub(crate) fn take_cas_dispatch_observations() -> Vec<(bool, Ordering, Ordering)> {
+fn take_cas_dispatches() -> Vec<CasDispatch> {
     CAS_DISPATCHES.with(|dispatches| dispatches.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default())
 }
 
 #[cfg(test)]
-pub(crate) fn record_cas_dispatch(weak: bool, success: Ordering, failure: Ordering) {
-    CAS_DISPATCHES.with(|dispatches| {
-        if let Some(dispatches) = dispatches.borrow_mut().as_mut() {
-            dispatches.push((weak, success, failure));
-        }
-    });
-}
-
-#[cfg(test)]
-pub(crate) fn disable_cas_dispatch_observation() {
+fn disable_cas_dispatch_observation() {
     CAS_DISPATCHES.with(|dispatches| *dispatches.borrow_mut() = None);
 }
 
@@ -202,25 +205,12 @@ mod tests {
     use super::disable_observation;
     use super::enable_cas_dispatch_observation;
     use super::enable_observation;
-    use super::take_cas_dispatch_observations;
+    use super::take_cas_dispatches;
     use super::take_observations;
     use crate::Atomic;
     use crate::AtomicCount;
 
     struct ObservationGuard;
-
-    impl ObservationGuard {
-        fn enable() -> Self {
-            enable_observation();
-            Self
-        }
-    }
-
-    impl Drop for ObservationGuard {
-        fn drop(&mut self) {
-            disable_observation();
-        }
-    }
 
     struct CasDispatchObservationGuard;
 
@@ -237,41 +227,17 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_strong_cas_dispatch_records_only_strong_backend_calls() {
-        let atomic = Atomic::<u64>::new(7);
-        let _observation = CasDispatchObservationGuard::enable();
+    impl ObservationGuard {
+        fn enable() -> Self {
+            enable_observation();
+            Self
+        }
+    }
 
-        assert_eq!(
-            atomic.try_update_with_strong_cas(|value| Ok::<_, ()>((value + 1, value))),
-            Ok(7)
-        );
-        assert_eq!(atomic.load(), 8);
-        assert_eq!(
-            take_cas_dispatch_observations(),
-            vec![(false, Ordering::AcqRel, Ordering::Acquire)],
-        );
-
-        atomic.store(7);
-        let mut conflicted = false;
-        assert_eq!(
-            atomic.try_update_with_strong_cas(|value| {
-                if !conflicted {
-                    conflicted = true;
-                    atomic.store(8);
-                }
-                Ok::<_, ()>((value + 1, value))
-            }),
-            Ok(8),
-        );
-        assert_eq!(atomic.load(), 9);
-        assert_eq!(
-            take_cas_dispatch_observations(),
-            vec![
-                (false, Ordering::AcqRel, Ordering::Acquire),
-                (false, Ordering::AcqRel, Ordering::Acquire),
-            ],
-        );
+    impl Drop for ObservationGuard {
+        fn drop(&mut self) {
+            disable_observation();
+        }
     }
 
     #[test]
@@ -353,5 +319,66 @@ mod tests {
                 (Ordering::Release, Ordering::Relaxed, false),
             ]
         );
+    }
+
+    #[test]
+    fn test_strong_cas_dispatch_retries_only_with_strong_compare_exchange() {
+        let atomic = Atomic::<u64>::new(7);
+
+        {
+            let _dispatches = CasDispatchObservationGuard::enable();
+            assert_eq!(
+                atomic.try_update_with_strong_cas(|_| Err::<(u64, ()), _>("reject")),
+                Err("reject")
+            );
+            assert_eq!(atomic.load(), 7);
+            assert!(take_cas_dispatches().is_empty());
+        }
+
+        {
+            let _dispatches = CasDispatchObservationGuard::enable();
+            let panic = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                let _ = atomic.try_update_with_strong_cas::<(), (), _>(|_| panic!("callback panic"));
+            }));
+            assert!(panic.is_err());
+            assert_eq!(atomic.load(), 7);
+            assert!(take_cas_dispatches().is_empty());
+        }
+
+        {
+            let _dispatches = CasDispatchObservationGuard::enable();
+            assert_eq!(
+                atomic.try_update_with_strong_cas(|value| Ok::<_, ()>((value + 1, value))),
+                Ok(7)
+            );
+            assert_eq!(atomic.load(), 8);
+            assert_eq!(
+                take_cas_dispatches(),
+                vec![(true, Ordering::AcqRel, Ordering::Acquire, true)]
+            );
+        }
+
+        {
+            let _dispatches = CasDispatchObservationGuard::enable();
+            let mut first_attempt = true;
+            assert_eq!(
+                atomic.try_update_with_strong_cas(|value| {
+                    if first_attempt {
+                        first_attempt = false;
+                        atomic.store(value + 1);
+                    }
+                    Ok::<_, ()>((value + 1, value))
+                }),
+                Ok(9)
+            );
+            assert_eq!(atomic.load(), 10);
+            assert_eq!(
+                take_cas_dispatches(),
+                vec![
+                    (true, Ordering::AcqRel, Ordering::Acquire, false),
+                    (true, Ordering::AcqRel, Ordering::Acquire, true),
+                ]
+            );
+        }
     }
 }

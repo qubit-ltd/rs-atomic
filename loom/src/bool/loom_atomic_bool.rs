@@ -14,11 +14,7 @@ use crate::RmwOrder;
 /// A boolean atomic modeled by Loom.
 ///
 /// Construct this value inside `loom::model` and use its atomic operations to
-/// explore interleavings. Its `unsync_load` follows Loom's backend contract: no
-/// other thread may access the atomic during that read, and prior accesses must
-/// be properly synchronized. Scheduling accesses at different times alone does
-/// not establish safety; a prior unsynchronized access can invalidate a later
-/// bare read.
+/// explore interleavings.
 ///
 /// # Examples
 ///
@@ -58,14 +54,15 @@ impl LoomAtomicBool {
         &self.inner
     }
 
-    /// Reads without synchronization through Loom's backend.
+    /// Reads without synchronization; the caller must guarantee no concurrent
+    /// access.
     ///
     /// # Safety
     ///
-    /// No other thread may access this atomic during the read, and all accesses
-    /// must obey Rust's synchronization requirements. A prior unsynchronized
-    /// access can invalidate this read even when scheduling separates them;
-    /// separation alone does not establish a happens-before relationship.
+    /// No other thread may access this atomic while the value is read. A prior
+    /// unsynchronized access can also invalidate the raw read; scheduling
+    /// accesses at separate times alone does not establish this requirement.
+    /// Use ordered atomic operations to establish synchronization.
     pub unsafe fn unsync_load(&self) -> bool {
         unsafe { self.inner.unsync_load() }
     }

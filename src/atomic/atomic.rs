@@ -141,9 +141,9 @@ mod trait_impls;
 /// assert!(flag.load());
 /// ```
 ///
-/// An ordered boolean bitwise update can call the operation directly on its
-/// ordered view. It returns the old value, and even an unchanged result still
-/// performs an RMW with the selected ordering.
+/// An ordered boolean bitwise update can use the RMW view. It returns the old
+/// value and performs the operation even when the value stays the same, so the
+/// selected ordering still applies.
 ///
 /// ```rust
 /// use qubit_atomic::atomic::RmwOrder;
@@ -625,14 +625,11 @@ where
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. A callback-body panic before commit leaves that
-    /// attempt uncommitted. A by-value value captured by `f` can panic during
-    /// destruction after a normal callback return and successful commit; the
-    /// panic then does not reveal whether the atomic was updated. The
-    /// regression
-    /// test `test_update_callback_capture_drop_panic_keeps_successful_commit`
-    /// covers this behavior. Writes already performed by `f` or other threads
-    /// are not rolled back.
+    /// A panic from the callback body occurs before commit, so that attempt
+    /// performs no update; other writes are not rolled back. A captured value's
+    /// destructor can panic after the callback returns and the candidate
+    /// commits. The candidate remains stored, and the panic alone does not
+    /// reveal whether the write took effect.
     ///
     /// # Examples
     ///
@@ -676,14 +673,11 @@ where
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. A callback-body panic before commit leaves that
-    /// attempt uncommitted. A by-value value captured by `f` can panic during
-    /// destruction after a normal callback return and successful commit; the
-    /// panic then does not reveal whether the atomic was updated. The
-    /// regression
-    /// test `test_update_callback_capture_drop_panic_keeps_successful_commit`
-    /// covers this behavior. Writes already performed by `f` or other threads
-    /// are not rolled back.
+    /// A panic from the callback body occurs before commit, so that attempt
+    /// performs no update; other writes are not rolled back. A captured value's
+    /// destructor can panic after the callback returns and the candidate
+    /// commits. The candidate remains stored, and the panic alone does not
+    /// reveal whether the write took effect.
     ///
     /// # Examples
     ///

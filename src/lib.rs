@@ -80,6 +80,7 @@ pub use atomic::AtomicCount;
 pub use atomic::AtomicFloat;
 pub use atomic::AtomicInteger;
 pub use atomic::AtomicNumber;
+pub use atomic::AtomicNumberOps;
 pub use atomic::AtomicRef;
 pub use atomic::AtomicSignedCount;
 pub use atomic::AtomicUnsignedInteger;
