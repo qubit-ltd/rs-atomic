@@ -35,7 +35,9 @@ use crate::{
 /// ```
 #[must_use = "an ordered view has no effect until an operation is called"]
 pub struct LoomPtrRmw<'a, T> {
+    /// Borrow of the pointer atomic receiving this view's operation.
     pub(super) atomic: &'a LoomAtomicPtr<T>,
+    /// Memory ordering policy used when this view dispatches operations.
     pub(super) order: RmwOrder,
 }
 

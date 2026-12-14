@@ -33,6 +33,7 @@ use loom::sync::atomic::{AtomicPtr, Ordering};
 /// });
 /// ```
 pub struct LoomAtomicPtr<T> {
+    /// The pointer slot modeled by Loom; pointee ownership remains external.
     pub(super) inner: AtomicPtr<T>,
 }
 
@@ -158,6 +159,9 @@ impl<T> LoomAtomicPtr<T> {
     }
 
     /// Provides exclusive mutable access to the pointer slot, not to its pointee.
+    ///
+    /// # Type Parameters
+    /// - `R`: value returned by the access closure.
     ///
     /// # Parameters
     /// - `f`: closure called with a mutable reference to the stored pointer.
