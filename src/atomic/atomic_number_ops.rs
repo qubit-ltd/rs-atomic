@@ -33,7 +33,7 @@ use super::atomic_ops::AtomicOps;
 pub trait AtomicNumberOps: AtomicOps {
     /// Adds a delta to the value, returning the old value.
     ///
-    /// For integers, uses `Relaxed` ordering by default and wraps on overflow
+    /// For integers, uses `AcqRel` ordering by default and wraps on overflow
     /// or underflow.
     /// For floating-point types, uses `AcqRel` ordering (CAS loop).
     ///
@@ -49,7 +49,7 @@ pub trait AtomicNumberOps: AtomicOps {
 
     /// Subtracts a delta from the value, returning the old value.
     ///
-    /// For integers, uses `Relaxed` ordering by default and wraps on overflow
+    /// For integers, uses `AcqRel` ordering by default and wraps on overflow
     /// or underflow.
     /// For floating-point types, uses `AcqRel` ordering (CAS loop).
     ///

@@ -75,7 +75,7 @@ For operations not covered by the wrapper, `as_loom_atomic()` borrows the same u
 
 `LoomAtomicPtr<T>` transfers pointer values only. It does not dereference a pointer, allocate or free the pointee, or own its lifetime. The application must keep every dereferenced object alive for every thread and schedule that may use its address, and must enforce aliasing and mutation rules independently. Models can compare addresses without dereferencing them. `with_mut` is available for integer and pointer wrappers only while the caller has exclusive `&mut` access; it grants access to the atomic slot, not to a pointer's pointee. `into_inner` consumes the container and returns its value.
 
-`unsync_load` is unsafe and inherits Loom's backend requirement that no other thread access the atomic while the load occurs. A prior unsynchronized access can also invalidate a raw read; merely scheduling accesses at separate times does not establish safety. Use ordered operations to establish synchronization. Prefer ordered `load` methods in concurrent code. The model crate re-exports Loom's `Ordering`, `fence`, and `spin_loop_hint` for use in model tests.
+`unsync_load` is unsafe and inherits Loom's backend requirement that the atomic value currently be invisible to other threads. The read itself establishes no synchronization, and prior accesses without a happens-before relationship may violate Loom's model. Use a normally ordered atomic read when accessing the value concurrently. The model crate re-exports Loom's `Ordering`, `fence`, and `spin_loop_hint` for use in model tests.
 
 ## Modeling boundaries
 
