@@ -6,14 +6,16 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-//! # Internal Atomic Number Operations Trait
+//! # Atomic Number Operations Trait
 //!
-//! Defines the internal trait used by [`crate::Atomic<T>`] to delegate numeric
-//! operations to concrete backend implementations.
+//! Defines the trait used by [`crate::Atomic<T>`] to delegate numeric
+//! operations to concrete backend implementations. Generic callers that use
+//! numeric methods on [`crate::Atomic<T>`] can name the backend capability in
+//! a `T::Primitive: AtomicNumberOps<Value = T>` bound.
 
 use super::atomic_ops::AtomicOps;
 
-/// Internal trait for backend atomic numeric types that support arithmetic
+/// Backend capability for atomic numeric types that support arithmetic
 /// operations.
 ///
 /// Provides common arithmetic operations (add, subtract, multiply, divide)

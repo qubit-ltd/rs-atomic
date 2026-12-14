@@ -68,6 +68,7 @@ pub use atomic_count::AtomicCount;
 pub use atomic_float::AtomicFloat;
 pub use atomic_integer::AtomicInteger;
 pub use atomic_number::AtomicNumber;
+pub use atomic_number_ops::AtomicNumberOps;
 pub use atomic_ref::AtomicRef;
 pub use atomic_signed_count::AtomicSignedCount;
 pub use atomic_unsigned_integer::AtomicUnsignedInteger;

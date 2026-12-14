@@ -12,6 +12,28 @@ use super::atomic_number_ops::AtomicNumberOps;
 use super::atomic_value::AtomicValue;
 
 /// Public capability shared by integer and floating point scalar values.
+///
+/// Generic code that calls numeric methods on [`crate::Atomic<T>`] must also
+/// state the backend operation bound. The associated backend type is exposed
+/// through [`AtomicValue`], and [`AtomicNumberOps`] is re-exported so this
+/// constraint can be named outside the crate.
+///
+/// # Examples
+///
+/// ```
+/// use qubit_atomic::{Atomic, AtomicNumber, AtomicNumberOps};
+///
+/// fn add<T: AtomicNumber>(atomic: &Atomic<T>, delta: T) -> T
+/// where
+///     T::Primitive: AtomicNumberOps<Value = T>,
+/// {
+///     atomic.fetch_add(delta)
+/// }
+///
+/// let atomic = Atomic::new(10_u32);
+/// assert_eq!(add(&atomic, 2), 10);
+/// assert_eq!(atomic.load(), 12);
+/// ```
 pub trait AtomicNumber: AtomicValue
 where
     Self::Primitive: AtomicNumberOps<Value = Self>,
