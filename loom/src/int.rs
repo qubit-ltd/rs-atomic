@@ -12,6 +12,25 @@ use crate::common::common_atomic;
 
 macro_rules! integer_atomic {
     ($name:ident, $loom:ident, $value:ty, $view:ident) => {
+        #[doc = concat!(
+                            "A Loom-backed atomic wrapper for `",
+                            stringify!($value),
+                            "` values. Construct it at runtime inside an active `loom::model`.\n\n",
+                            "# Examples\n",
+                            "```\n",
+                            "use qubit_atomic_loom::",
+                            stringify!($name),
+                            ";\n\n",
+                            "loom::model(|| {\n",
+                            "    let value = ",
+                            stringify!($name),
+                            "::new(0 as ",
+                            stringify!($value),
+                            ");\n",
+                            "    assert_eq!(value.load(), 0);\n",
+                            "});\n",
+                            "```"
+                        )]
         pub struct $name {
             inner: loom::sync::atomic::$loom,
         }
