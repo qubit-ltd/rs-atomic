@@ -45,28 +45,13 @@ mod tests {
     use super::RmwOrder;
 
     #[test]
-    fn pair_matches_policy() {
+    fn test_pair_matches_policy() {
         let cases = [
-            (
-                RmwOrder::Relaxed,
-                (Ordering::Relaxed, Ordering::Relaxed),
-            ),
-            (
-                RmwOrder::Acquire,
-                (Ordering::Acquire, Ordering::Acquire),
-            ),
-            (
-                RmwOrder::Release,
-                (Ordering::Release, Ordering::Relaxed),
-            ),
-            (
-                RmwOrder::AcqRel,
-                (Ordering::AcqRel, Ordering::Acquire),
-            ),
-            (
-                RmwOrder::SeqCst,
-                (Ordering::SeqCst, Ordering::SeqCst),
-            ),
+            (RmwOrder::Relaxed, (Ordering::Relaxed, Ordering::Relaxed)),
+            (RmwOrder::Acquire, (Ordering::Acquire, Ordering::Acquire)),
+            (RmwOrder::Release, (Ordering::Release, Ordering::Relaxed)),
+            (RmwOrder::AcqRel, (Ordering::AcqRel, Ordering::Acquire)),
+            (RmwOrder::SeqCst, (Ordering::SeqCst, Ordering::SeqCst)),
         ];
 
         for (policy, expected) in cases {
