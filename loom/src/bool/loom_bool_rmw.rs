@@ -28,27 +28,45 @@ use crate::{Ordering, RmwOrder};
 /// ```
 #[must_use = "an ordered view has no effect until an operation is called"]
 pub struct LoomBoolRmw<'a> {
+    /// Container that owns the atomic value.
     pub(super) atomic: &'a super::LoomAtomicBool,
+    /// Ordering policy used by operations on this view.
     pub(super) order: RmwOrder,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BoolRmw {
-    And,
-    Nand,
-    Or,
-    Xor,
-}
-
+/// Dispatches one boolean read-modify-write operation with the view's success ordering.
+///
+/// # Parameters
+///
+/// * `order` - Ordering policy for the operation.
+/// * `operation` - Name of the operation, retained for the recorder test.
+/// * `value` - Operand for the operation.
+/// * `call` - Function that performs the operation with the selected ordering.
+///
+/// # Returns
+///
+/// The value returned by the dispatched operation.
 fn dispatch_bool_rmw(
     order: RmwOrder,
-    operation: BoolRmw,
+    operation: &'static str,
     value: bool,
-    call: impl FnOnce(BoolRmw, bool, Ordering) -> bool,
+    call: impl FnOnce(&'static str, bool, Ordering) -> bool,
 ) -> bool {
     call(operation, value, order.pair().0)
 }
 
+/// Dispatches one conditional update with the view's compare-exchange order pair.
+///
+/// # Parameters
+///
+/// * `order` - Ordering policy for the operation.
+/// * `expected` - Value required for the compare-exchange to succeed.
+/// * `new` - Value to store on success.
+/// * `call` - Function that performs the compare-exchange.
+///
+/// # Returns
+///
+/// The result returned by the dispatched operation.
 fn dispatch_bool_cas(
     order: RmwOrder,
     expected: bool,
@@ -104,7 +122,7 @@ impl LoomBoolRmw<'_> {
     ///
     /// * `value` - Operand for the AND operation.
     pub fn fetch_and(self, value: bool) -> bool {
-        dispatch_bool_rmw(self.order, BoolRmw::And, value, |_, value, success| {
+        dispatch_bool_rmw(self.order, "and", value, |_, value, success| {
             self.atomic.inner.fetch_and(value, success)
         })
     }
@@ -115,7 +133,7 @@ impl LoomBoolRmw<'_> {
     ///
     /// * `value` - Operand for the NAND operation.
     pub fn fetch_nand(self, value: bool) -> bool {
-        dispatch_bool_rmw(self.order, BoolRmw::Nand, value, |_, value, success| {
+        dispatch_bool_rmw(self.order, "nand", value, |_, value, success| {
             self.atomic.inner.fetch_nand(value, success)
         })
     }
@@ -126,7 +144,7 @@ impl LoomBoolRmw<'_> {
     ///
     /// * `value` - Operand for the OR operation.
     pub fn fetch_or(self, value: bool) -> bool {
-        dispatch_bool_rmw(self.order, BoolRmw::Or, value, |_, value, success| {
+        dispatch_bool_rmw(self.order, "or", value, |_, value, success| {
             self.atomic.inner.fetch_or(value, success)
         })
     }
@@ -137,7 +155,7 @@ impl LoomBoolRmw<'_> {
     ///
     /// * `value` - Operand for the XOR operation.
     pub fn fetch_xor(self, value: bool) -> bool {
-        dispatch_bool_rmw(self.order, BoolRmw::Xor, value, |_, value, success| {
+        dispatch_bool_rmw(self.order, "xor", value, |_, value, success| {
             self.atomic.inner.fetch_xor(value, success)
         })
     }
@@ -229,6 +247,12 @@ impl LoomBoolRmw<'_> {
 
     /// Attempts an update and returns its associated result.
     ///
+    /// # Type Parameters
+    ///
+    /// * `R` - Type of the result associated with the committed update.
+    /// * `E` - Error returned when the update is rejected.
+    /// * `F` - Callback type used to propose an update.
+    ///
     /// # Parameters
     ///
     /// * `f` - Function returning a replacement and result, or an error to reject it.
@@ -257,17 +281,17 @@ impl LoomBoolRmw<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BoolRmw, dispatch_bool_cas, dispatch_bool_rmw};
+    use super::{dispatch_bool_cas, dispatch_bool_rmw};
     use crate::{Ordering, RmwOrder};
 
     #[derive(Debug, PartialEq, Eq)]
     enum Call {
-        Rmw(BoolRmw, bool, Ordering),
+        Rmw(&'static str, bool, Ordering),
         Cas(bool, bool, Ordering, Ordering),
     }
 
     #[test]
-    fn boolean_operations_dispatch_once_with_expected_orderings() {
+    fn test_boolean_operations_dispatch_once_with_expected_orderings() {
         let policies = [
             (RmwOrder::Relaxed, Ordering::Relaxed, Ordering::Relaxed),
             (RmwOrder::Acquire, Ordering::Acquire, Ordering::Acquire),
@@ -278,34 +302,34 @@ mod tests {
 
         for (order, success, failure) in policies {
             let mut calls = Vec::new();
-            let result = dispatch_bool_rmw(order, BoolRmw::And, true, |op, value, actual| {
+            let result = dispatch_bool_rmw(order, "and", true, |op, value, actual| {
                 calls.push(Call::Rmw(op, value, actual));
                 false
             });
             assert!(!result);
             assert_eq!(
                 calls,
-                [Call::Rmw(BoolRmw::And, true, success)],
+                [Call::Rmw("and", true, success)],
                 "AND must dispatch exactly once"
             );
 
             calls.clear();
-            let result = dispatch_bool_rmw(order, BoolRmw::Nand, false, |op, value, actual| {
+            let result = dispatch_bool_rmw(order, "nand", false, |op, value, actual| {
                 calls.push(Call::Rmw(op, value, actual));
                 true
             });
             assert!(result);
-            assert_eq!(calls, [Call::Rmw(BoolRmw::Nand, false, success)]);
+            assert_eq!(calls, [Call::Rmw("nand", false, success)]);
 
             calls.clear();
-            let result = dispatch_bool_rmw(order, BoolRmw::Or, false, |op, value, actual| {
+            let result = dispatch_bool_rmw(order, "or", false, |op, value, actual| {
                 calls.push(Call::Rmw(op, value, actual));
                 false
             });
             assert!(!result);
             assert_eq!(
                 calls,
-                [Call::Rmw(BoolRmw::Or, false, success)],
+                [Call::Rmw("or", false, success)],
                 "same-value OR must still dispatch exactly once"
             );
 
