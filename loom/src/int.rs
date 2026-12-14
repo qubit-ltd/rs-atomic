@@ -10,6 +10,20 @@
 
 use crate::common::common_atomic;
 
+#[cfg(test)]
+std::thread_local! {
+    static NATIVE_FETCH_ADD: std::cell::Cell<Option<(crate::Ordering, usize)>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn record_native_fetch_add(ordering: crate::Ordering) {
+    NATIVE_FETCH_ADD.with(|record| {
+        if let Some((_, calls)) = record.get() {
+            record.set(Some((ordering, calls + 1)));
+        }
+    });
+}
+
 macro_rules! integer_atomic {
     ($name:ident, $loom:ident, $value:ty, $view:ident) => {
         #[doc = concat!(
@@ -157,7 +171,11 @@ macro_rules! integer_atomic {
         impl $view<'_> {
             /// Atomically adds `value` and returns the previous value.
             pub fn fetch_add(self, value: $value) -> $value {
-                crate::common::dispatch_swap(self.order, |success| self.atomic.inner.fetch_add(value, success))
+                crate::common::dispatch_swap(self.order, |success| {
+                    #[cfg(test)]
+                    record_native_fetch_add(success);
+                    self.atomic.inner.fetch_add(value, success)
+                })
             }
             /// Atomically subtracts `value` and returns the previous value.
             pub fn fetch_sub(self, value: $value) -> $value {
@@ -393,6 +411,37 @@ mod tests {
             });
             assert_eq!(returned, 13);
             assert_eq!(update_calls, 1);
+        }
+    }
+
+    #[test]
+    fn test_zero_add_methods_issue_one_native_rmw_with_success_order() {
+        let policies = [
+            (RmwOrder::Relaxed, Ordering::Relaxed),
+            (RmwOrder::Acquire, Ordering::Acquire),
+            (RmwOrder::Release, Ordering::Release),
+            (RmwOrder::AcqRel, Ordering::AcqRel),
+            (RmwOrder::SeqCst, Ordering::SeqCst),
+        ];
+
+        for (order, success) in policies {
+            for derived in [false, true] {
+                loom::model(move || {
+                    let value = LoomAtomicUsize::new(7);
+                    assert_eq!(value.load(), 7);
+                    super::NATIVE_FETCH_ADD.with(|record| record.set(Some((success, 0))));
+
+                    if derived {
+                        assert_eq!(value.rmw(order).add_and_get(0), 7);
+                    } else {
+                        assert_eq!(value.rmw(order).fetch_add(0), 7);
+                    }
+
+                    let actual = super::NATIVE_FETCH_ADD.with(|record| record.take());
+                    assert_eq!(actual, Some((success, 1)));
+                    assert_eq!(value.load(), 7);
+                });
+            }
         }
     }
 

@@ -77,6 +77,18 @@ macro_rules! integer_contract_tests {
                 assert_eq!(bits.fetch_min(<$ty>::MIN), 0);
                 assert_eq!(bits.fetch_max(3), <$ty>::MIN);
 
+                let minimum = $atomic::new(4 as $ty);
+                assert_eq!(minimum.fetch_min(2), 4);
+                assert_eq!(minimum.load(), 2);
+                assert_eq!(minimum.fetch_min(3), 2);
+                assert_eq!(minimum.load(), 2);
+
+                let maximum = $atomic::new(4 as $ty);
+                assert_eq!(maximum.fetch_max(6), 4);
+                assert_eq!(maximum.load(), 6);
+                assert_eq!(maximum.fetch_max(5), 6);
+                assert_eq!(maximum.load(), 6);
+
                 let value = $atomic::new(5 as $ty);
                 assert_eq!(value.add_and_get(0), 5);
                 assert_eq!(value.sub_and_get(0), 5);
