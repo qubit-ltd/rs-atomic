@@ -112,6 +112,25 @@ macro_rules! common_atomic {
             pub fn try_update_with<R, E, F>(&self, f: F) -> Result<R, E> where F: FnMut($value) -> Result<($value, R), E> { self.rmw(crate::RmwOrder::AcqRel).try_update_with(f) }
         }
 
+        #[doc = concat!(
+            "An ordered read-modify-write view for `",
+            stringify!($value),
+            "` Loom atomics. Obtain a view from a container's `rmw`, `relaxed`, or `seq_cst` method.\n\n",
+            "# Type Parameters\n",
+            "- `'a`: lifetime of the borrowed atomic container.\n\n",
+            "# Examples\n",
+            "```\n",
+            "use qubit_atomic_loom::{",
+            stringify!($atomic),
+            ", RmwOrder};\n\n",
+            "loom::model(|| {\n",
+            "    let value = ",
+            stringify!($atomic),
+            "::new(Default::default());\n",
+            "    assert_eq!(value.rmw(RmwOrder::AcqRel).swap(Default::default()), Default::default());\n",
+            "});\n",
+            "```"
+        )]
         #[must_use = "an ordered view has no effect until an operation is called"]
         pub struct $view<'a> { pub(super) atomic: &'a $atomic, pub(super) order: crate::RmwOrder }
 
