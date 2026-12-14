@@ -141,9 +141,9 @@ mod trait_impls;
 /// assert!(flag.load());
 /// ```
 ///
-/// An ordered boolean bitwise update can use the general update operation. It
-/// returns the old value; the selected ordering applies to the RMW, and the
-/// callback may run more than once if a compare-exchange attempt is retried.
+/// An ordered boolean bitwise update can call the operation directly on its
+/// ordered view. It returns the old value, and even an unchanged result still
+/// performs an RMW with the selected ordering.
 ///
 /// ```rust
 /// use qubit_atomic::atomic::RmwOrder;
@@ -151,7 +151,7 @@ mod trait_impls;
 ///
 /// let flag = Atomic::new(true);
 /// let mask = false;
-/// let old = flag.rmw(RmwOrder::AcqRel).fetch_update(|old| old & mask);
+/// let old = flag.rmw(RmwOrder::AcqRel).fetch_and(mask);
 /// assert!(old);
 /// assert!(!flag.load());
 /// ```
@@ -625,8 +625,13 @@ where
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. That attempt performs no update, but writes that
-    /// `f` or other threads already performed are not rolled back.
+    /// Panics if `f` panics. A callback-body panic before commit leaves that
+    /// attempt uncommitted. A by-value value captured by `f` can panic during
+    /// destruction after a normal callback return and successful commit; the
+    /// panic then does not reveal whether the atomic was updated. The regression
+    /// test `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// covers this behavior. Writes already performed by `f` or other threads
+    /// are not rolled back.
     ///
     /// # Examples
     ///
@@ -670,8 +675,13 @@ where
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. That attempt performs no update, but writes that
-    /// `f` or other threads already performed are not rolled back.
+    /// Panics if `f` panics. A callback-body panic before commit leaves that
+    /// attempt uncommitted. A by-value value captured by `f` can panic during
+    /// destruction after a normal callback return and successful commit; the
+    /// panic then does not reveal whether the atomic was updated. The regression
+    /// test `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// covers this behavior. Writes already performed by `f` or other threads
+    /// are not rolled back.
     ///
     /// # Examples
     ///

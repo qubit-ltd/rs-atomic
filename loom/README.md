@@ -43,9 +43,14 @@ Run the package's own tests from the repository root with `cargo +1.100.1 test -
 
 The root exports these containers and matching borrowed RMW views:
 
+Loom's atomics inherit the production package's target requirement for 8-, 16-,
+32-, and 64-bit atomics and pointer-width atomics. The type table also shows
+per-type availability; for example, 64-bit wrappers require
+`cfg(target_has_atomic = "64")`.
+
 | Type | Available targets | Type-specific operations |
 | --- | --- | --- |
-| `LoomAtomicBool`, `LoomBoolRmw` | All Loom atomic targets | `fetch_and/or/xor/not/set/clear`, `set_if_false`, `set_if_true`, plus Loom `fetch_nand` through the native accessor |
+| `LoomAtomicBool`, `LoomBoolRmw` | All Loom atomic targets | `fetch_and/or/xor/not/nand/set/clear`, `set_if_false`, `set_if_true` |
 | `LoomAtomicU8/U16/U32/Usize` and `LoomU8Rmw/U16Rmw/U32Rmw/UsizeRmw` | Targets supporting each primitive | Integer arithmetic, bitwise, min/max, checked, saturating, and bounded operations corresponding to production scalar APIs |
 | `LoomAtomicI8/I16/I32/Isize` and matching `Loom*Rmw` views | Targets supporting each primitive | Signed integer operations corresponding to production scalar APIs |
 | `LoomAtomicU64/I64`, `LoomU64Rmw/I64Rmw` | Only with `cfg(target_has_atomic = "64")` | Same integer families as other widths |
@@ -67,13 +72,13 @@ Here `T` is the contained scalar or pointer type. Methods on an RMW view take th
 
 The default memory orders match `qubit-atomic`: loads use Acquire, stores use Release, and RMW operations use AcqRel. For compare-exchange, default failure ordering is Acquire. `RmwOrder::pair()` maps Relaxed to Relaxed/Relaxed, Acquire to Acquire/Acquire, Release to Release/Relaxed, AcqRel to AcqRel/Acquire, and SeqCst to SeqCst/SeqCst. Non-CAS RMWs use only the success ordering.
 
-For operations not covered by the wrapper, `as_loom_atomic()` borrows the same underlying Loom primitive. It supports Loom's native operations and explicit orderings, including its original `fetch_update` signature and `compare_and_swap`. Do not mix direct and wrapper calls with orderings that violate one synchronization protocol.
+For operations not covered by the wrapper, `as_loom_atomic()` borrows the same underlying Loom primitive. It supports Loom's native operations and explicit orderings, including its original `fetch_update` signature and `compare_and_swap`. Direct `fetch_nand` is available on both the boolean container and `LoomBoolRmw` view. Do not mix direct and wrapper calls with orderings that violate one synchronization protocol.
 
 ## Pointer and raw-access safety
 
 `LoomAtomicPtr<T>` transfers pointer values only. It does not dereference a pointer, allocate or free the pointee, or own its lifetime. The application must keep every dereferenced object alive for every thread and schedule that may use its address, and must enforce aliasing and mutation rules independently. Models can compare addresses without dereferencing them. `with_mut` is available for integer and pointer wrappers only while the caller has exclusive `&mut` access; it grants access to the atomic slot, not to a pointer's pointee. `into_inner` consumes the container and returns its value.
 
-`unsync_load` is unsafe and inherits Loom's requirement that no other thread access the atomic while the load occurs. Prefer ordered `load` methods in concurrent code. The model crate re-exports Loom's `Ordering`, `fence`, and `spin_loop_hint` for use in model tests.
+`unsync_load` is unsafe under the Loom backend contract: no other thread may access the atomic during the read, and all accesses must obey Rust's synchronization requirements. A prior unsynchronized access can invalidate a later bare read even if scheduling separates the accesses; separation alone creates no happens-before relationship. Prefer ordered `load` methods in concurrent code. The model crate re-exports Loom's `Ordering`, `fence`, and `spin_loop_hint` for use in model tests.
 
 ## Modeling boundaries
 

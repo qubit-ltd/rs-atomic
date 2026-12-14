@@ -48,8 +48,13 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. That attempt performs no update, but writes that
-    /// `f` or other threads already performed are not rolled back.
+    /// Panics if `f` panics. A callback-body panic before commit leaves that
+    /// attempt uncommitted. A by-value value captured by `f` can panic during
+    /// destruction after a normal callback return and successful commit; the
+    /// panic then does not reveal whether the atomic was updated. The regression
+    /// test `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// covers this behavior. Writes already performed by `f` or other threads
+    /// are not rolled back.
     #[must_use = "use the returned value"]
     pub fn try_fetch_update<F>(&self, f: F) -> Result<T, T>
     where
@@ -92,8 +97,13 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. That attempt performs no update, but writes that
-    /// `f` or other threads already performed are not rolled back.
+    /// Panics if `f` panics. A callback-body panic before commit leaves that
+    /// attempt uncommitted. A by-value value captured by `f` can panic during
+    /// destruction after a normal callback return and successful commit; the
+    /// panic then does not reveal whether the atomic was updated. The regression
+    /// test `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// covers this behavior. Writes already performed by `f` or other threads
+    /// are not rolled back.
     #[must_use = "use the returned value"]
     pub fn try_update_and_get<F>(&self, mut f: F) -> Result<T, T>
     where
@@ -151,9 +161,15 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// # Panics
     ///
-    /// Panics if `f`, or a candidate or temporary result destructor, panics.
-    /// A panic before this call commits performs no update by that attempt and
-    /// cannot roll back writes made by the closure or other threads.
+    /// Panics if `f`, a candidate or temporary result destructor, or a
+    /// by-value value captured by `f` panics during destruction. If the callback
+    /// body panics before its candidate commits, that attempt performs no
+    /// update; writes made by the closure or other threads are not rolled back.
+    /// A captured-value destructor can instead panic after a normal callback
+    /// return and successful commit, so the panic does not reveal whether the
+    /// atomic was updated. The regression test
+    /// `test_update_callback_capture_drop_panic_keeps_successful_commit` covers
+    /// this case.
     pub fn try_update_with<R, E, F>(&self, mut f: F) -> Result<R, E>
     where
         F: FnMut(T) -> Result<(T, R), E>,
@@ -258,8 +274,12 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. The panicking attempt does not update the atomic;
-    /// prior writes by the closure or other threads remain.
+    /// Panics if `f` or a by-value captured value panics. A callback-body panic
+    /// before commit leaves that attempt uncommitted. A captured-value
+    /// destructor can panic after a normal callback return and successful
+    /// commit; the panic then does not reveal whether the atomic was updated.
+    /// The regression test `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// covers this behavior. Prior writes by the closure or other threads remain.
     pub fn fetch_update<F>(self, mut f: F) -> T
     where
         F: FnMut(T) -> T,
@@ -300,8 +320,12 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. The panicking attempt does not update the atomic;
-    /// prior writes by the closure or other threads remain.
+    /// Panics if `f` or a by-value captured value panics. A callback-body panic
+    /// before commit leaves that attempt uncommitted. A captured-value
+    /// destructor can panic after a normal callback return and successful
+    /// commit; the panic then does not reveal whether the atomic was updated.
+    /// The regression test `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// covers this behavior. Prior writes by the closure or other threads remain.
     pub fn update_and_get<F>(self, mut f: F) -> T
     where
         F: FnMut(T) -> T,
@@ -349,8 +373,12 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. The panicking attempt does not update the atomic;
-    /// prior writes by the closure or other threads remain.
+    /// Panics if `f` or a by-value captured value panics. A callback-body panic
+    /// before commit leaves that attempt uncommitted. A captured-value
+    /// destructor can panic after a normal callback return and successful
+    /// commit; the panic then does not reveal whether the atomic was updated.
+    /// The regression test `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// covers this behavior. Prior writes by the closure or other threads remain.
     pub fn try_fetch_update<F>(self, f: F) -> Result<T, T>
     where
         F: FnMut(T) -> Option<T>,
@@ -391,8 +419,12 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// Panics if `f` panics. The panicking attempt does not update the atomic;
-    /// prior writes by the closure or other threads remain.
+    /// Panics if `f` or a by-value captured value panics. A callback-body panic
+    /// before commit leaves that attempt uncommitted. A captured-value
+    /// destructor can panic after a normal callback return and successful
+    /// commit; the panic then does not reveal whether the atomic was updated.
+    /// The regression test `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// covers this behavior. Prior writes by the closure or other threads remain.
     pub fn try_update_and_get<F>(self, mut f: F) -> Result<T, T>
     where
         F: FnMut(T) -> Option<T>,
@@ -442,9 +474,13 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// Panics if `f`, or a candidate or temporary result destructor, panics.
-    /// A panic before this call commits cannot roll back writes made by the
-    /// closure or other threads.
+    /// Panics if `f`, a candidate or temporary result destructor, or a
+    /// by-value value captured by `f` panics during destruction. A callback
+    /// body panic before commit leaves that attempt uncommitted. A captured-value
+    /// destructor can panic after the callback returns normally and the update
+    /// commits; the panic then does not reveal whether the atomic was updated.
+    /// The regression test `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// covers this case.
     pub fn try_update_with<R, E, F>(self, mut f: F) -> Result<R, E>
     where
         F: FnMut(T) -> Result<(T, R), E>,
