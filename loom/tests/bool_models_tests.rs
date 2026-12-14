@@ -11,7 +11,7 @@ use loom::thread;
 use qubit_atomic_loom::{LoomAtomicBool, RmwOrder};
 
 #[test]
-fn release_or_and_clear_claim_notification_once() {
+fn test_release_or_and_clear_claim_notification_once() {
     loom::model(|| {
         let flag = Arc::new(LoomAtomicBool::new(false));
         let producer_flag = Arc::clone(&flag);
@@ -33,7 +33,7 @@ fn release_or_and_clear_claim_notification_once() {
 }
 
 #[test]
-fn overlapping_release_publications_are_coalesced() {
+fn test_overlapping_release_publications_are_coalesced() {
     loom::model(|| {
         let flag = Arc::new(LoomAtomicBool::new(false));
         let first_flag = Arc::clone(&flag);
@@ -50,7 +50,7 @@ fn overlapping_release_publications_are_coalesced() {
 }
 
 #[test]
-fn acquire_load_observes_release_or_payload() {
+fn test_acquire_load_observes_release_or_payload() {
     loom::model(|| {
         let flag = Arc::new(LoomAtomicBool::new(false));
         let payload = Arc::new(loom::sync::atomic::AtomicUsize::new(0));
@@ -77,7 +77,7 @@ fn acquire_load_observes_release_or_payload() {
 }
 
 #[test]
-fn acqrel_clear_observes_release_or_payload() {
+fn test_acqrel_clear_observes_release_or_payload() {
     loom::model(|| {
         let flag = Arc::new(LoomAtomicBool::new(false));
         let payload = Arc::new(loom::sync::atomic::AtomicUsize::new(0));
@@ -104,7 +104,7 @@ fn acqrel_clear_observes_release_or_payload() {
 }
 
 #[test]
-fn conditional_set_has_one_winner() {
+fn test_conditional_set_has_one_winner() {
     loom::model(|| {
         let flag = Arc::new(LoomAtomicBool::new(false));
         let first_flag = Arc::clone(&flag);
@@ -120,7 +120,7 @@ fn conditional_set_has_one_winner() {
 }
 
 #[test]
-fn nand_returns_old_value_and_stores_complement_of_conjunction() {
+fn test_nand_returns_old_value_and_stores_complement_of_conjunction() {
     loom::model(|| {
         for old in [false, true] {
             for value in [false, true] {
