@@ -59,7 +59,6 @@ jobs:
       - run: ./.infra/bin/locked-feature-matrix.sh run "$LOCKED_FEATURE_MATRIX_ROW"
 
   rust-ci:
-    needs: locked-feature-matrix
     uses: qubit-ltd/rs-infra-ci/.github/workflows/github-ci.yml@main
     with:
       feature-matrix-enabled: false
