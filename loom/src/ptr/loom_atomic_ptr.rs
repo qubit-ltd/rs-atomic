@@ -79,10 +79,10 @@ impl<T> LoomAtomicPtr<T> {
     /// The pointer value observed by Loom's unsynchronized read.
     ///
     /// # Safety
-    /// No other thread may access this atomic while the value is read. A prior
-    /// unsynchronized access can also invalidate the raw read; scheduling
-    /// accesses at separate times alone does not establish this requirement.
-    /// Use ordered atomic operations to establish synchronization.
+    /// The atomic value must currently be invisible to other threads. This read
+    /// does not establish synchronization, and prior accesses without a happens-before
+    /// relationship may violate Loom's model. Use a normally ordered atomic read
+    /// when accessing the value concurrently.
     pub unsafe fn unsync_load(&self) -> *mut T {
         unsafe { self.inner.unsync_load() }
     }

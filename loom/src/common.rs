@@ -71,10 +71,10 @@ macro_rules! common_atomic {
             /// Reads using Loom's unsynchronized backend operation.
             ///
             /// # Safety
-            /// No other thread may access this atomic while the returned value is read.
-            /// A prior unsynchronized access can also invalidate the raw read; merely
-            /// scheduling accesses at different times does not establish this safety
-            /// requirement. Use an ordered atomic operation to establish synchronization.
+            /// The atomic value must currently be invisible to other threads. This read
+            /// does not establish synchronization, and prior accesses without a happens-before
+            /// relationship may violate Loom's model. Use a normally ordered atomic read
+            /// when accessing the value concurrently.
             pub unsafe fn unsync_load(&self) -> $value { unsafe { self.inner.unsync_load() } }
             /// Loads using Acquire ordering.
             pub fn load(&self) -> $value { self.inner.load(crate::Ordering::Acquire) }
