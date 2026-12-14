@@ -7,7 +7,11 @@
 // =============================================================================
 
 use std::cell::Cell;
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
+use super::support::DropTracked;
 use qubit_atomic::Atomic;
 
 #[test]
@@ -472,18 +476,59 @@ fn test_inner_backends() {
 
 #[test]
 fn test_update_returns_only_committed_result() {
-    let x = Atomic::new(3_u64);
+    let atomic = Atomic::new(3_u64);
+    let drops = Arc::new(AtomicUsize::new(0));
+    let mut calls = 0;
     let mut first = true;
-    let result = x.try_update_with(|v| {
+    let result = atomic.try_update_with(|previous| {
+        assert_eq!(drops.load(Ordering::Relaxed), calls);
+        calls += 1;
         if first {
             first = false;
-            x.store(8);
+            assert_eq!(previous, 3);
+            atomic.store(8);
         }
-        Ok::<_, ()>((v + 1, v..v + 1))
+        Ok::<_, ()>((
+            previous + 1,
+            (previous..previous + 1, DropTracked { drops: Arc::clone(&drops) }),
+        ))
     });
-    assert_eq!(result, Ok(8..9));
-    assert_eq!(x.try_fetch_update(|_| None), Err(9));
-    assert_eq!(x.try_update_and_get(|v| v.checked_add(1)), Ok(10));
+    assert!(calls >= 2);
+    let (range, marker) = result.unwrap();
+    assert_eq!(range, 8..9);
+    assert_eq!(atomic.load(), 9);
+    assert_eq!(atomic.try_fetch_update(|_| None), Err(9));
+    assert_eq!(atomic.try_update_and_get(|v| v.checked_add(1)), Ok(10));
+    assert_eq!(drops.load(Ordering::Relaxed), calls - 1);
+    drop(marker);
+    assert_eq!(drops.load(Ordering::Relaxed), calls);
+
+    let atomic = Atomic::new(3_u64);
+    let drops = Arc::new(AtomicUsize::new(0));
+    let mut calls = 0;
+    let mut first = true;
+    let result = atomic
+        .rmw(qubit_atomic::RmwOrder::Release)
+        .try_update_with(|previous| {
+            assert_eq!(drops.load(Ordering::Relaxed), calls);
+            calls += 1;
+            if first {
+                first = false;
+                assert_eq!(previous, 3);
+                atomic.store(8);
+            }
+            Ok::<_, ()>((
+                previous + 1,
+                (previous..previous + 1, DropTracked { drops: Arc::clone(&drops) }),
+            ))
+        });
+    assert!(calls >= 2);
+    let (range, marker) = result.unwrap();
+    assert_eq!(range, 8..9);
+    assert_eq!(atomic.load(), 9);
+    assert_eq!(drops.load(Ordering::Relaxed), calls - 1);
+    drop(marker);
+    assert_eq!(drops.load(Ordering::Relaxed), calls);
 }
 
 #[test]
