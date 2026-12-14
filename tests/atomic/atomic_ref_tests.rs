@@ -199,9 +199,11 @@ fn try_update_with_rejection_releases_retired_snapshot() {
     });
     let result = atomic.try_update_with(|current| {
         assert_eq!(current.value, 1);
-        assert!(initial_weak
-            .upgrade()
-            .is_some_and(|snapshot| Arc::ptr_eq(current, &snapshot)));
+        assert!(
+            initial_weak
+                .upgrade()
+                .is_some_and(|snapshot| Arc::ptr_eq(current, &snapshot))
+        );
 
         atomic.store(Arc::clone(&replacement));
         assert!(Arc::ptr_eq(&atomic.load(), &replacement));
