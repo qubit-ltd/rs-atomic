@@ -249,7 +249,17 @@ assert_eq!(refresh.set_if_true(false), Err(false));
 assert_eq!(refresh.set_if_false(true), Ok(()));
 ```
 
-需要显式内存序时，布尔类型可以用 `rmw(order).swap(new)` 或 `rmw(order).compare_exchange(expected, new)`。有序的逻辑修改可以写成 `rmw(order).fetch_update(|old| old & mask)`，并遵守更新闭包的重试规则。
+需要显式内存序时，布尔类型可直接在 `rmw(order)` 视图上调用逻辑操作。操作返回旧值；即使结果与原值相同，也仍会按所选顺序执行 RMW。
+
+```rust
+use qubit_atomic::{Atomic, RmwOrder};
+
+let flag = Atomic::new(true);
+let mask = false;
+let old = flag.rmw(RmwOrder::AcqRel).fetch_and(mask);
+assert!(old);
+assert!(!flag.load());
+```
 
 ### 读取比较交换结果
 
@@ -308,7 +318,7 @@ assert_eq!(batch_size.try_update_and_get(|n| (n > 0).then_some(0)), Ok(0));
 assert_eq!(batch_size.try_fetch_update(|n| (n > 0).then_some(1)), Err(0));
 ```
 
-竞争可能让候选失效，库会重新执行闭包。闭包 panic 时该轮尚未提交，其他调用或闭包自身已经完成的写入依然有效。候选相等、显式拒绝和比较交换失败是不同的结果，分别对应等值提交、结束调用和按新观察值重试。
+竞争可能让候选失效，库会重新执行闭包。闭包体在提交前 panic 时，该轮尚未提交。按值捕获的对象则可能在闭包正常返回、更新已经提交后，于析构时 panic。例如现有回归测试 `test_update_callback_capture_drop_panic_keeps_successful_commit` 验证了这种情况：捕获对象析构 panic 向外传播，但原子值已经是候选值；调用方不能仅凭 panic 判断是否提交。其他调用或闭包自身已经完成的写入依然有效。候选相等、显式拒绝和比较交换失败是不同的结果，分别对应等值提交、结束调用和按新观察值重试。
 
 ### 根据同步协议选择内存序
 
@@ -512,7 +522,7 @@ assert_eq!(f32::from_bits(bits), 1.25);
 
 先区分观察值、业务错误和 panic。比较交换返回 `Err(observed)` 时，可用该观察值重新计算；弱 CAS 还允许虚假失败。有界更新或数值检查返回 `Err(observed)` 时，先核对观察值、增量和阈值，单纯重试相同参数可能继续失败。使用 `try_update_with` 时，应用定义错误类型，可一并返回拒绝原因和观察数据，例如发号器的 `Unavailable { next }`。
 
-如果调用 panics，检查是计数越界、闭包本身失败，还是引用载荷或临时结果的析构失败。计数越界和闭包自身 panic 都表示相关尝试未提交。引用 CAS 失败后，候选快照或先前观察值的析构 panic 会中止重试。成功发布后，释放旧快照也可能在返回前 panic，此时提交已经生效。需要重试外部业务操作时，应基于业务的幂等或恢复协议判断，原子操作的结果只覆盖其单个容器。
+如果调用 panic，检查是计数越界、闭包体、按值捕获对象，还是引用载荷或临时结果的析构失败。计数越界和提交前的闭包体 panic 表示相关尝试未提交。按值捕获对象可能在闭包正常返回且提交成功后析构 panic；此时不能仅凭 panic 判断写入是否生效。引用 CAS 失败后，候选快照或先前观察值的析构 panic 会中止重试。成功发布后，释放旧快照也可能在返回前 panic，此时提交已经生效。需要重试外部业务操作时，应基于业务的幂等或恢复协议判断，原子操作的结果只覆盖其单个容器。
 
 ## 适用范围与性能
 
@@ -527,6 +537,7 @@ assert_eq!(f32::from_bits(bits), 1.25);
 | 分配或计数更新被拒绝 | 从结果取观察值，核对批量、整数边界和传入的阈值。按业务决定缩小批量、等待或报错 |
 | 读到的计数和成功返回值不同 | 返回值属于本次提交。后续读取可能观察到其他线程的更新 |
 | 更新闭包执行多次 | 竞争下会重新计算候选。把日志、发送和持久化移到成功分支 |
+| 更新 panic，但值可能已改变 | 闭包捕获值或旧引用载荷可能在提交后析构 panic。按应用恢复规则重新读取并协调；不要据此推断回滚 |
 | 配置字段相同但比较交换失败 | 检查是否为同一个 `Arc` 分配。用失败返回的快照重新计算 |
 | 视图找不到 `load` 或 `store` | `rmw` 视图提供读改写操作。到原容器上调用相应读写方法 |
 | 静态构造无法解析 | 使用具体别名，或写成 `Atomic::<u64>::const_new(0)` |

@@ -61,51 +61,51 @@ macro_rules! impl_integer_new_value_arithmetic {
     ($($value_type:ty),+ $(,)?) => {
         $(
             impl Atomic<$value_type> {
-    /// Increments the value by one and returns the previous value.
+                /// Increments the value by one and returns the previous value.
                 #[inline]
                 pub fn fetch_inc(&self) -> $value_type {
                     <$value_type as AtomicIntegerValue>::fetch_inc(&self.primitive)
                 }
 
-    /// Decrements the value by one and returns the previous value.
+                /// Decrements the value by one and returns the previous value.
                 #[inline]
                 pub fn fetch_dec(&self) -> $value_type {
                     <$value_type as AtomicIntegerValue>::fetch_dec(&self.primitive)
                 }
 
-    /// Adds `delta` and returns the value committed by the update.
-    ///
-    ///
-    /// Integer arithmetic wraps on overflow.
-    /// # Parameters
-    ///
-    /// * `delta` - The increment to add.
-    ///
+                /// Adds `delta` and returns the value committed by the update.
+                ///
+                ///
+                /// Integer arithmetic wraps on overflow.
+                /// # Parameters
+                ///
+                /// * `delta` - The increment to add.
+                ///
                 #[inline]
                 pub fn add_and_get(&self, delta: $value_type) -> $value_type {
                     AtomicNumberOps::fetch_add(&self.primitive, delta).wrapping_add(delta)
                 }
 
-    /// Subtracts `delta` and returns the value committed by the update.
-    ///
-    ///
-    /// Integer arithmetic wraps on underflow.
-    /// # Parameters
-    ///
-    /// * `delta` - The decrement to subtract.
-    ///
+                /// Subtracts `delta` and returns the value committed by the update.
+                ///
+                ///
+                /// Integer arithmetic wraps on underflow.
+                /// # Parameters
+                ///
+                /// * `delta` - The decrement to subtract.
+                ///
                 #[inline]
                 pub fn sub_and_get(&self, delta: $value_type) -> $value_type {
                     AtomicNumberOps::fetch_sub(&self.primitive, delta).wrapping_sub(delta)
                 }
 
-    /// Increments the value by one and returns the committed value.
+                /// Increments the value by one and returns the committed value.
                 #[inline]
                 pub fn inc_and_get(&self) -> $value_type {
                     self.add_and_get(1)
                 }
 
-    /// Decrements the value by one and returns the committed value.
+                /// Decrements the value by one and returns the committed value.
                 #[inline]
                 pub fn dec_and_get(&self) -> $value_type {
                     self.sub_and_get(1)
@@ -113,12 +113,12 @@ macro_rules! impl_integer_new_value_arithmetic {
             }
 
             impl<'a> Rmw<'a, $value_type> {
-    /// Adds `delta` and returns the previous value using this view's ordering.
-    ///
-    /// # Parameters
-    ///
-    /// * `delta` - The increment to add.
-    ///
+                /// Adds `delta` and returns the previous value using this view's ordering.
+                ///
+                /// # Parameters
+                ///
+                /// * `delta` - The increment to add.
+                ///
                 #[inline]
                 pub fn fetch_add(self, delta: $value_type) -> $value_type {
                     let (atomic, order) = self.parts();
@@ -130,12 +130,12 @@ macro_rules! impl_integer_new_value_arithmetic {
                     )
                 }
 
-    ///
-    /// Subtracts `delta` and returns the previous value using this view's ordering.
-    /// # Parameters
-    ///
-    /// * `delta` - The decrement to subtract.
-    ///
+                ///
+                /// Subtracts `delta` and returns the previous value using this view's ordering.
+                /// # Parameters
+                ///
+                /// * `delta` - The decrement to subtract.
+                ///
                 #[inline]
                 pub fn fetch_sub(self, delta: $value_type) -> $value_type {
                     let (atomic, order) = self.parts();
@@ -147,29 +147,29 @@ macro_rules! impl_integer_new_value_arithmetic {
                     )
                 }
 
-    ///
-    /// Adds `delta` and returns the committed value using this view's ordering.
-    /// # Parameters
-    ///
-    /// * `delta` - The increment to add.
-    ///
+                ///
+                /// Adds `delta` and returns the committed value using this view's ordering.
+                /// # Parameters
+                ///
+                /// * `delta` - The increment to add.
+                ///
                 #[inline]
                 pub fn add_and_get(self, delta: $value_type) -> $value_type {
                     self.fetch_add(delta).wrapping_add(delta)
                 }
 
-    ///
-    /// Subtracts `delta` and returns the committed value using this view's ordering.
-    /// # Parameters
-    ///
-    /// * `delta` - The decrement to subtract.
-    ///
+                ///
+                /// Subtracts `delta` and returns the committed value using this view's ordering.
+                /// # Parameters
+                ///
+                /// * `delta` - The decrement to subtract.
+                ///
                 #[inline]
                 pub fn sub_and_get(self, delta: $value_type) -> $value_type {
                     self.fetch_sub(delta).wrapping_sub(delta)
                 }
 
-    /// Increments the value and returns the previous value.
+                /// Increments the value and returns the previous value.
                 #[inline]
                 pub fn fetch_inc(self) -> $value_type {
                     let (atomic, order) = self.parts();
@@ -180,7 +180,7 @@ macro_rules! impl_integer_new_value_arithmetic {
                     )
                 }
 
-    /// Decrements the value and returns the previous value.
+                /// Decrements the value and returns the previous value.
                 #[inline]
                 pub fn fetch_dec(self) -> $value_type {
                     let (atomic, order) = self.parts();
@@ -191,13 +191,13 @@ macro_rules! impl_integer_new_value_arithmetic {
                     )
                 }
 
-    /// Increments the value and returns the committed value.
+                /// Increments the value and returns the committed value.
                 #[inline]
                 pub fn inc_and_get(self) -> $value_type {
                     self.add_and_get(1)
                 }
 
-    /// Decrements the value and returns the committed value.
+                /// Decrements the value and returns the committed value.
                 #[inline]
                 pub fn dec_and_get(self) -> $value_type {
                     self.sub_and_get(1)

@@ -18,7 +18,11 @@ use crate::RmwOrder;
 ///
 /// Pointer addresses pass through unchanged. This wrapper never dereferences
 /// the pointer or manages the pointee's lifetime. Keep each pointee alive while
-/// any modeled thread may use its address.
+/// any modeled thread may use its address. Its `unsync_load` follows Loom's
+/// backend contract: no other thread may access the atomic during that read,
+/// and prior accesses must be properly synchronized. Scheduling accesses at
+/// different times alone does not establish safety; a prior unsynchronized
+/// access can invalidate a later bare read.
 ///
 /// # Type Parameters
 /// - `T`: pointee type. The wrapper does not require `T: Copy`.
@@ -79,7 +83,10 @@ impl<T> LoomAtomicPtr<T> {
     /// The pointer value observed by Loom's unsynchronized read.
     ///
     /// # Safety
-    /// No other thread may access this atomic while the value is read.
+    /// No other thread may access this atomic during the read, and all accesses
+    /// must obey Rust's synchronization requirements. A prior unsynchronized
+    /// access can invalidate this read even when scheduling separates them;
+    /// separation alone does not establish a happens-before relationship.
     pub unsafe fn unsync_load(&self) -> *mut T {
         unsafe { self.inner.unsync_load() }
     }

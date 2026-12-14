@@ -163,7 +163,11 @@ impl<T> AtomicRef<T> {
     /// prior observation stops retries. On success, the replaced snapshot is
     /// returned, so it remains owned across return while the local observation
     /// is released. Any destructor panic after publication leaves the commit in
-    /// place.
+    /// place. A by-value value captured by the callback can also panic in its
+    /// destructor after a normal callback return and successful publication.
+    /// In that case the update remains committed although this method panics;
+    /// `test_update_callback_capture_drop_panic_keeps_successful_commit`
+    /// exercises this behavior.
     ///
     /// # Type Parameters
     ///
@@ -337,7 +341,10 @@ impl<T> AtomicRef<T> {
     /// successful commit, the old snapshot is released with the local
     /// observation; if it was the last owner and its destructor panics, the
     /// commit remains in place but the method panics before returning the
-    /// custom result.
+    /// custom result. A by-value value captured by the callback can likewise
+    /// panic when the callback is destroyed after returning normally; if
+    /// publication already succeeded, the commit remains in place and the
+    /// panic does not reveal its status.
     pub fn try_update_with<F, R, E>(&self, mut f: F) -> Result<R, E>
     where
         F: FnMut(&Arc<T>) -> Result<(Arc<T>, R), E>,

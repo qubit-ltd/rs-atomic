@@ -249,7 +249,17 @@ assert_eq!(refresh.set_if_true(false), Err(false));
 assert_eq!(refresh.set_if_false(true), Ok(()));
 ```
 
-To select an explicit ordering on a boolean, use `rmw(order).swap(new)` or `rmw(order).compare_exchange(expected, new)`. For a logical operation with explicit ordering, use an expression such as `rmw(order).fetch_update(|old| old & mask)` and follow the rules for retryable closures.
+To select an explicit ordering on a boolean, call the logical operation directly on `rmw(order)`. It returns the old value, and an operation that leaves the value unchanged still performs an RMW with the selected ordering.
+
+```rust
+use qubit_atomic::{Atomic, RmwOrder};
+
+let flag = Atomic::new(true);
+let mask = false;
+let old = flag.rmw(RmwOrder::AcqRel).fetch_and(mask);
+assert!(old);
+assert!(!flag.load());
+```
 
 ### Interpret compare-exchange results
 
@@ -308,7 +318,7 @@ assert_eq!(batch_size.try_update_and_get(|n| (n > 0).then_some(0)), Ok(0));
 assert_eq!(batch_size.try_fetch_update(|n| (n > 0).then_some(1)), Err(0));
 ```
 
-Contention can invalidate a candidate and cause another closure call. A panic in the closure leaves that attempt uncommitted. Writes already made by other calls or by the closure itself remain in effect. A same-value candidate can commit, a closure rejection ends the call, and a CAS failure can retry with a new observation.
+Contention can invalidate a candidate and cause another closure call. A panic in the callback body before commit leaves that attempt uncommitted. A by-value object captured by the callback can instead panic when its destructor runs after the callback returned normally and the update committed. For example, `test_update_callback_capture_drop_panic_keeps_successful_commit` verifies that a captured destructor panic can escape while the atomic already contains the candidate; callers cannot infer commit status from that panic alone. Writes already made by other calls or by the closure itself remain in effect. A same-value candidate can commit, a closure rejection ends the call, and a CAS failure can retry with a new observation.
 
 ### Choose an ordering for the protocol
 
@@ -512,7 +522,7 @@ assert_eq!(f32::from_bits(bits), 1.25);
 
 Distinguish a returned observation, an application error, and a panic. For `Err(observed)` from compare-exchange, recompute from that observation when appropriate. A weak exchange can also fail spuriously. For a checked or bounded update, inspect the observed value, delta, and threshold before retrying. Repeating the same parameters can yield the same rejection. With `try_update_with`, define an application error that carries the reason and any useful observation, such as the allocator's `Unavailable { next }`.
 
-For a panic, check whether it came from a counter arithmetic error, the update closure, or destruction of a reference payload or temporary result. A bounds panic or a panic inside the closure leaves the corresponding attempt uncommitted. After a failed reference CAS, dropping its candidate or previous observation can panic and stop retries. After successful publication, dropping the replaced snapshot can panic before return even though the commit took effect. Use application-level idempotency or recovery rules to decide whether external work is safe to retry. An atomic result covers one container.
+For a panic, check whether it came from a counter arithmetic error, the callback body, a by-value callback capture, or destruction of a reference payload or temporary result. A bounds panic or callback-body panic before commit leaves that attempt uncommitted. A captured-value destructor may panic after a normal callback return and successful commit; the panic alone cannot tell whether the write took effect. After a failed reference CAS, dropping its candidate or previous observation can panic and stop retries. After successful publication, dropping the replaced snapshot can panic before return even though the commit took effect. Use application-level idempotency or recovery rules to decide whether external work is safe to retry. An atomic result covers one container.
 
 ## Limits and performance
 
@@ -527,6 +537,7 @@ This crate requires target support for 8-, 16-, 32-, and 64-bit atomics and poin
 | Allocation or counter update rejected | Use the observation in the result to check the batch, integer boundary, and supplied threshold. Shrink the batch, wait, or return an error according to the application policy |
 | A later count differs from the success value | The return value belongs to this commit. A later load may observe another thread's update |
 | An update closure runs more than once | Contention can recompute the candidate. Move logging, messaging, and persistence after success |
+| An update panics but may have changed the value | A callback capture or replaced reference payload may panic during destruction after commit. Load and reconcile using an application-level recovery rule; do not infer rollback from the panic |
 | A snapshot exchange fails with equal field values | Check whether both references point to the same allocation. Recompute from the observation returned on failure |
 | A view has no `load` or `store` | Call the appropriate method on the original container. The view is for read-modify-write |
 | A static initializer is ambiguous | Use the concrete alias or qualify the type as in `Atomic::<u64>::const_new(0)` |
