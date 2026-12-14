@@ -20,14 +20,12 @@ use super::Atomic;
 impl<T> Atomic<T>
 where
     T: AtomicNumber,
-    T::Primitive: AtomicNumberOps<Value = T>,
 {
     /// Adds `delta` and returns the previous value.
     ///
     /// Integer arithmetic wraps on overflow. This method is available when
-    /// `T: AtomicNumber` and `T::Primitive: AtomicNumberOps<Value = T>`, for
-    /// integer and floating-point values supported by that backend. It uses the
-    /// default read-modify-write ordering. Explicitly ordered add operations
+    /// `T: AtomicNumber` and uses the default read-modify-write ordering.
+    /// Explicitly ordered add operations
     /// are available on [`Rmw`](super::super::rmw::Rmw) views for concrete integer
     /// and floating-point implementations supported by their backends.
     ///
@@ -36,15 +34,14 @@ where
     /// * `delta` - The increment to add.
     #[inline]
     pub fn fetch_add(&self, delta: T) -> T {
-        AtomicNumberOps::fetch_add(&self.primitive, delta)
+        T::fetch_add(&self.primitive, delta)
     }
 
     /// Subtracts `delta` and returns the previous value.
     ///
     /// Integer arithmetic wraps on underflow. This method is available when
-    /// `T: AtomicNumber` and `T::Primitive: AtomicNumberOps<Value = T>`, for
-    /// integer and floating-point values supported by that backend. It uses the
-    /// default read-modify-write ordering. Explicitly ordered subtract
+    /// `T: AtomicNumber` and uses the default read-modify-write ordering.
+    /// Explicitly ordered subtract
     /// operations are available on [`Rmw`](super::super::rmw::Rmw) views for
     /// concrete integer and floating-point implementations supported by their
     /// backends.
@@ -53,7 +50,7 @@ where
     /// * `delta` - The decrement to subtract.
     #[inline]
     pub fn fetch_sub(&self, delta: T) -> T {
-        AtomicNumberOps::fetch_sub(&self.primitive, delta)
+        T::fetch_sub(&self.primitive, delta)
     }
 }
 
