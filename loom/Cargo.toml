@@ -6,7 +6,5 @@ rust-version = "1.100.1"
 publish = false
 
 [dependencies]
-qubit-atomic = { path = "../", version = "^0.19" }
-
-[dev-dependencies]
 loom = "^0.7"
+qubit-atomic = { path = "../", version = "^0.19" }
