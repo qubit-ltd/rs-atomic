@@ -28,6 +28,7 @@ use crate::RmwOrder;
 /// });
 /// ```
 pub struct LoomAtomicBool {
+    /// The underlying Loom atomic value.
     pub(super) inner: loom::sync::atomic::AtomicBool,
 }
 
@@ -193,6 +194,12 @@ impl LoomAtomicBool {
     }
 
     /// Attempts an update using AcqRel ordering and returns its associated result.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `R` - Type of the result associated with the committed update.
+    /// * `E` - Error returned when the update is rejected.
+    /// * `F` - Callback type used to propose an update.
     ///
     /// # Parameters
     ///

@@ -8,8 +8,8 @@
 
 //! Boolean atomic wrapper and ordered view.
 
-mod container;
-mod view;
+mod loom_atomic_bool;
+mod loom_bool_rmw;
 
-pub use container::LoomAtomicBool;
-pub use view::LoomBoolRmw;
+pub use loom_atomic_bool::LoomAtomicBool;
+pub use loom_bool_rmw::LoomBoolRmw;
