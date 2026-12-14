@@ -36,6 +36,29 @@ qubit-atomic = "0.19"
 
 The minimum Rust version is 1.100.1.
 
+For process-wide boolean flags, use the production scalar's static constructor and
+ordered view:
+
+```rust
+use qubit_atomic::atomic::primitive::AtomicBool;
+use qubit_atomic::RmwOrder;
+
+static READY: AtomicBool = AtomicBool::const_new(false);
+
+fn publish_ready() -> bool {
+    READY.rmw(RmwOrder::Release).fetch_or(true)
+}
+
+fn clear_ready() -> bool {
+    READY.fetch_clear() // default AcqRel; returns the previous value
+}
+```
+
+Scalar defaults are Acquire for loads, Release for stores, and AcqRel for
+read-modify-write operations. Use `relaxed()` only when the value itself needs
+atomicity but does not publish other data. See the [user guide](doc/user_guide.md)
+for the ordering table and the [model package guide](loom/README.md) for Loom.
+
 ## Choose the value type
 
 | Task | Type |
@@ -53,6 +76,7 @@ Scalars default to `Acquire` loads, `Release` stores, and `AcqRel` read-modify-w
 ## Learn more
 
 - [English user guide](doc/user_guide.md) for concurrent integration, API usage, snapshot publication, and troubleshooting.
+- [Loom model guide](loom/README.md) for exhaustive concurrency models.
 - [API documentation](https://docs.rs/qubit-atomic)
 
 ## Testing

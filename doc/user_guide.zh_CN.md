@@ -70,6 +70,8 @@ fn main() {
 
 竞争时，库会用新观察值重新调用闭包。闭包只计算候选值和区间。写日志、投递任务等一次性动作放在成功返回后，并直接使用返回的区间。投递失败可能留下编号空洞。跨进程或重启后仍需唯一的编号，应由共享存储或外部服务分配。
 
+生产 `Atomic<T>` 的 `try_update_with` 使用弱比较交换。弱比较交换可能虚假失败，因此即使原子值没有变化，闭包也可能再次执行。如果希望只在观察值不匹配时重试，请改用 `try_update_with_strong_cas`。
+
 固定边界且只需要起点时，可以直接使用 `try_fetch_add_up_to`。其中的上限允许候选游标等于边界，所以 `end_exclusive` 本身不会被发出。编号游标只维护自身状态，使用 `Relaxed` 即可。
 
 ## 读取、设置和取出原子值
@@ -533,3 +535,71 @@ assert_eq!(f32::from_bits(bits), 1.25);
 
 - [中文 README](../README.zh_CN.md)
 - [API 文档](https://docs.rs/qubit-atomic)
+
+## 发布和领取布尔标志
+
+当一个状态转换需要协调标志及其关联数据时，可以使用 `Atomic<bool>`。生产者先
+写入载荷，再通过 Release RMW 将标志置为 `true`。消费者以 Acquire 读到标志，或
+使用默认 AcqRel 清除标志后，可以依赖这次同步读取载荷。这并不能让多个独立字段
+成为原子快照；字段必须整体切换时，应使用 `AtomicRef` 或锁。
+
+```rust
+use qubit_atomic::{Atomic, RmwOrder};
+
+let ready = Atomic::new(false);
+assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
+assert!(ready.fetch_clear()); // 默认 AcqRel
+assert!(!ready.load());       // 默认 Acquire
+```
+
+`fetch_and`、`fetch_or`、`fetch_xor`、`fetch_not`、`fetch_set` 和 `fetch_clear`
+都返回操作前的值。`set_if_false(new)` 和 `set_if_true(new)` 执行一次强比较交换：
+成功返回 `Ok(())`，失败返回 `Err(observed)`。即使新旧值相同，方法仍会执行对应的
+RMW 或比较交换，因此内存序效果也会保留。
+
+| 操作 | 返回值 | 默认内存序 |
+| --- | --- | --- |
+| `load()` | 观察到的值 | Acquire |
+| `store(value)` | 无返回值 | Release |
+| `fetch_*`、`swap`、`compare_exchange`、更新方法 | 依具体方法返回旧值或新值 | AcqRel（CAS 失败序为 Acquire） |
+| `relaxed()` 视图 | 依具体方法返回 | Relaxed |
+| `rmw(RmwOrder::Release)` 视图 | 依具体方法返回 | Release（CAS 失败序为 Relaxed） |
+
+生产环境中的静态值可用 `AtomicBool::const_new(false)` 初始化。若要穷举并发交错，
+请使用独立的 `qubit-atomic-loom` 包，见 [Loom 指南](../loom/README.zh_CN.md)。
+调用方通过构建配置选择生产类型或模型类型；本 crate 没有用于切换后端的 feature。
+
+## 使用 Loom 检查并发行为
+
+在应用的测试目标中添加 Loom 和模型包依赖。开发期间可用本地路径引用工作区中的包：
+
+```toml
+[dev-dependencies]
+loom = "^0.7"
+qubit-atomic-loom = { path = "../rs-atomic/loom" }
+```
+
+可运行模型必须在 `loom::model` 内创建所有 Loom 原子。模型闭包可能在多种调度下反复
+执行，因此其中应放模型初始化和断言，不应放外部副作用。
+
+```rust
+use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
+
+fn main() {
+    loom::model(|| {
+        let flag = LoomAtomicBool::new(false);
+        let count = LoomAtomicUsize::new(0);
+        assert_eq!(count.fetch_add(1), 0);
+        assert_eq!(count.load(), 1);
+        assert!(!flag.rmw(RmwOrder::Release).fetch_or(true));
+        assert!(flag.fetch_clear());
+        assert!(!flag.load());
+    });
+}
+```
+
+在仓库中验证模型包可运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom`。
+该包是 workspace 成员，也包含在源码包清单中；其 `publish = false`，因此不会作为
+crates.io 依赖发布。生产调用方从 crates.io 引入 `qubit-atomic`。Loom 应只放在
+开发依赖中；生产 crate 不依赖 Loom，也没有 Loom feature。独立包的类型清单、裸访问器、
+指针安全条件和能力边界见 [loom/README.md](../loom/README.md)。

@@ -36,6 +36,27 @@ qubit-atomic = "0.19"
 
 最低 Rust 版本为 1.100.1。
 
+进程内共享的布尔标志可以用生产标量的静态构造器，并为发布操作选择内存序：
+
+```rust
+use qubit_atomic::atomic::primitive::AtomicBool;
+use qubit_atomic::RmwOrder;
+
+static READY: AtomicBool = AtomicBool::const_new(false);
+
+fn publish_ready() -> bool {
+    READY.rmw(RmwOrder::Release).fetch_or(true)
+}
+
+fn clear_ready() -> bool {
+    READY.fetch_clear() // 默认 AcqRel；返回清除前的值
+}
+```
+
+标量默认以 Acquire 读取、Release 写入、AcqRel 执行读改写。只有在值本身需要
+原子性、但不承担数据发布职责时，才使用 `relaxed()`。详细顺序表见
+[使用手册](doc/user_guide.zh_CN.md)，Loom 模型包见 [模型包指南](loom/README.zh_CN.md)。
+
 ## 如何选择类型
 
 | 任务 | 类型 |
@@ -54,6 +75,7 @@ qubit-atomic = "0.19"
 
 - [中文使用手册](doc/user_guide.zh_CN.md)涵盖并发接入、各组 API 的用法、配置发布和排障。
 - [API 文档](https://docs.rs/qubit-atomic)
+- [Loom 模型指南](loom/README.zh_CN.md)，介绍并发模型检查。
 
 ## 测试
 
