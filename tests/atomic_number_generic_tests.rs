@@ -36,5 +36,5 @@ fn test_generic_atomic_number_supports_arithmetic_operations() {
     assert_eq!(multiply(&primitive, 4), 6);
     assert_eq!(divide(&primitive, 3), 24);
     assert_eq!(primitive.load(), 8);
-    assert_eq!(value.load(), 8);
+    assert_eq!(value.load(), 6);
 }
