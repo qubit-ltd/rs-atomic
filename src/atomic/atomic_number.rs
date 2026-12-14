@@ -55,7 +55,11 @@ pub trait AtomicNumber: AtomicValue {
     #[doc(hidden)]
     fn fetch_mul(primitive: &Self::Primitive, factor: Self) -> Self;
 
-    /// Dispatches division to the numeric backend for this scalar type.
+    /// Dispatches division to the numeric backend for this scalar type using
+    /// [`AtomicNumberOps::fetch_div`]. Returns the old value before division.
+    /// Integer division by zero panics before a new value is written. For the
+    /// signed integer types supported by this trait, `MIN / -1` wraps to
+    /// `MIN`; floating-point division follows IEEE-754 behavior.
     ///
     /// # Parameters
     ///
