@@ -15,11 +15,55 @@ use super::super::rmw::Rmw;
 use super::super::rmw_order::RmwOrder;
 use super::Atomic;
 
-fn dispatch_bool_rmw<F>(atomic: &AtomicBool, order: Ordering, operation: F) -> bool
+fn dispatch_bool_rmw<F>(
+    atomic: &AtomicBool,
+    _operation_name: &'static str,
+    _operand: bool,
+    order: Ordering,
+    operation: F,
+) -> bool
 where
     F: FnOnce(&AtomicBool, Ordering) -> bool,
 {
+    #[cfg(test)]
+    record_dispatch(_operation_name, None, _operand, order, None);
     operation(atomic, order)
+}
+
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+struct Dispatch {
+    operation: &'static str,
+    expected: Option<bool>,
+    operand: bool,
+    success: Ordering,
+    failure: Option<Ordering>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static DISPATCHES: std::cell::RefCell<Vec<Dispatch>> = const {
+        std::cell::RefCell::new(Vec::new())
+    };
+}
+
+#[cfg(test)]
+fn record_dispatch(
+    operation: &'static str,
+    expected: Option<bool>,
+    operand: bool,
+    success: Ordering,
+    failure: Option<Ordering>,
+) {
+    DISPATCHES.with_borrow_mut(|dispatches| {
+        dispatches.push(Dispatch {
+            operation,
+            expected,
+            operand,
+            success,
+            failure,
+        });
+    });
 }
 
 impl Rmw<'_, bool> {
@@ -32,9 +76,13 @@ impl Rmw<'_, bool> {
     pub fn fetch_and(self, value: bool) -> bool {
         let (atomic, order) = self.parts();
         let (success, _) = order.pair();
-        dispatch_bool_rmw(atomic.as_std_atomic(), success, |inner, ordering| {
-            inner.fetch_and(value, ordering)
-        })
+        dispatch_bool_rmw(
+            atomic.as_std_atomic(),
+            "and",
+            value,
+            success,
+            |inner, ordering| inner.fetch_and(value, ordering),
+        )
     }
 
     /// Atomically ORs the value with `value` and returns the prior value.
@@ -46,9 +94,13 @@ impl Rmw<'_, bool> {
     pub fn fetch_or(self, value: bool) -> bool {
         let (atomic, order) = self.parts();
         let (success, _) = order.pair();
-        dispatch_bool_rmw(atomic.as_std_atomic(), success, |inner, ordering| {
-            inner.fetch_or(value, ordering)
-        })
+        dispatch_bool_rmw(
+            atomic.as_std_atomic(),
+            "or",
+            value,
+            success,
+            |inner, ordering| inner.fetch_or(value, ordering),
+        )
     }
 
     /// Atomically XORs the value with `value` and returns the prior value.
@@ -60,9 +112,13 @@ impl Rmw<'_, bool> {
     pub fn fetch_xor(self, value: bool) -> bool {
         let (atomic, order) = self.parts();
         let (success, _) = order.pair();
-        dispatch_bool_rmw(atomic.as_std_atomic(), success, |inner, ordering| {
-            inner.fetch_xor(value, ordering)
-        })
+        dispatch_bool_rmw(
+            atomic.as_std_atomic(),
+            "xor",
+            value,
+            success,
+            |inner, ordering| inner.fetch_xor(value, ordering),
+        )
     }
 
     /// Atomically flips the value and returns the prior value.
@@ -74,12 +130,24 @@ impl Rmw<'_, bool> {
     /// Atomically sets the value to `true` and returns the prior value.
     #[inline]
     pub fn fetch_set(self) -> bool {
+        #[cfg(test)]
+        {
+            let (_, order) = self.parts();
+            let (success, _) = order.pair();
+            record_dispatch("swap", None, true, success, None);
+        }
         self.swap(true)
     }
 
     /// Atomically sets the value to `false` and returns the prior value.
     #[inline]
     pub fn fetch_clear(self) -> bool {
+        #[cfg(test)]
+        {
+            let (_, order) = self.parts();
+            let (success, _) = order.pair();
+            record_dispatch("swap", None, false, success, None);
+        }
         self.swap(false)
     }
 
@@ -93,6 +161,12 @@ impl Rmw<'_, bool> {
     /// * `new` - The value to store when the current value is `false`.
     #[inline]
     pub fn set_if_false(self, new: bool) -> Result<(), bool> {
+        #[cfg(test)]
+        {
+            let (_, order) = self.parts();
+            let (success, failure) = order.pair();
+            record_dispatch("compare_exchange", Some(false), new, success, Some(failure));
+        }
         self.compare_exchange(false, new).map(|_| ())
     }
 
@@ -106,6 +180,12 @@ impl Rmw<'_, bool> {
     /// * `new` - The value to store when the current value is `true`.
     #[inline]
     pub fn set_if_true(self, new: bool) -> Result<(), bool> {
+        #[cfg(test)]
+        {
+            let (_, order) = self.parts();
+            let (success, failure) = order.pair();
+            record_dispatch("compare_exchange", Some(true), new, success, Some(failure));
+        }
         self.compare_exchange(true, new).map(|_| ())
     }
 }
@@ -162,50 +242,58 @@ impl Atomic<bool> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
     use std::sync::atomic::Ordering;
 
-    use super::dispatch_bool_rmw;
+    use super::DISPATCHES;
+    use super::Dispatch;
+    use crate::Atomic;
     use crate::atomic::RmwOrder;
 
-    #[derive(Debug, PartialEq, Eq)]
-    struct Dispatch {
-        operation: &'static str,
-        operand: bool,
-        ordering: Ordering,
+    fn take_dispatches() -> Vec<Dispatch> {
+        DISPATCHES.with_borrow_mut(std::mem::take)
     }
 
     #[test]
-    fn test_bool_dispatch_records_single_call_and_order() {
-        let atomic = AtomicBool::new(true);
-        let mut calls = Vec::new();
-        let (_, order) = RmwOrder::Release.pair();
-        assert!(dispatch_bool_rmw(&atomic, order, |_, ordering| {
-            calls.push(Dispatch {
-                operation: "or",
-                operand: false,
-                ordering,
-            });
-            true
-        }));
+    fn test_bool_dispatch_records_actual_view_operations_and_order() {
+        let atomic = Atomic::new(true);
+        assert!(atomic.rmw(RmwOrder::Release).fetch_or(false));
+        assert!(atomic.load());
         assert_eq!(
-            calls,
+            take_dispatches(),
             [Dispatch {
                 operation: "or",
+                expected: None,
                 operand: false,
-                ordering: Ordering::Relaxed,
+                success: Ordering::Release,
+                failure: None,
             }]
         );
 
-        calls.clear();
-        let (success, failure) = RmwOrder::Release.pair();
-        let result = atomic.compare_exchange(true, true, success, failure);
-        assert_eq!(result, Ok(true));
-        assert_eq!(failure, Ordering::Relaxed);
+        assert_eq!(atomic.rmw(RmwOrder::Release).set_if_true(true), Ok(()));
+        assert!(atomic.load());
         assert_eq!(
-            atomic.compare_exchange(false, true, success, failure),
-            Err(true)
+            take_dispatches(),
+            [Dispatch {
+                operation: "compare_exchange",
+                expected: Some(true),
+                operand: true,
+                success: Ordering::Release,
+                failure: Some(Ordering::Relaxed),
+            }]
         );
-        assert_eq!(failure, Ordering::Relaxed);
+
+        atomic.store(false);
+        assert_eq!(atomic.rmw(RmwOrder::Release).set_if_true(true), Err(false));
+        assert!(!atomic.load());
+        assert_eq!(
+            take_dispatches(),
+            [Dispatch {
+                operation: "compare_exchange",
+                expected: Some(true),
+                operand: true,
+                success: Ordering::Release,
+                failure: Some(Ordering::Relaxed),
+            }]
+        );
     }
 }
