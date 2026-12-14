@@ -8,7 +8,10 @@
 
 //! Pointer atomic wrapper and ordered view.
 
-use crate::RmwOrder;
+use crate::{
+    RmwOrder,
+    common::{dispatch_compare_exchange, dispatch_swap, dispatch_update},
+};
 
 /// Loom pointer atomic; pointed-to storage remains caller-owned.
 pub struct LoomAtomicPtr<T> {
@@ -132,17 +135,23 @@ pub struct LoomPtrRmw<'a, T> {
 impl<T> LoomPtrRmw<'_, T> {
     /// Exchanges the pointer with the view's success ordering.
     pub fn swap(self, value: *mut T) -> *mut T {
-        self.atomic.inner.swap(value, self.order.pair().0)
+        dispatch_swap(self.order, |success| self.atomic.inner.swap(value, success))
     }
     /// Performs a strong compare-exchange using the view ordering pair.
     pub fn compare_exchange(self, old: *mut T, new: *mut T) -> Result<*mut T, *mut T> {
-        let (s, f) = self.order.pair();
-        self.atomic.inner.compare_exchange(old, new, s, f)
+        dispatch_compare_exchange(self.order, |success, failure| {
+            self.atomic
+                .inner
+                .compare_exchange(old, new, success, failure)
+        })
     }
     /// Performs a weak compare-exchange using the view ordering pair.
     pub fn compare_exchange_weak(self, old: *mut T, new: *mut T) -> Result<*mut T, *mut T> {
-        let (s, f) = self.order.pair();
-        self.atomic.inner.compare_exchange_weak(old, new, s, f)
+        dispatch_compare_exchange(self.order, |success, failure| {
+            self.atomic
+                .inner
+                .compare_exchange_weak(old, new, success, failure)
+        })
     }
     /// Applies a total update and returns the old pointer.
     pub fn fetch_update(self, mut f: impl FnMut(*mut T) -> *mut T) -> *mut T {
@@ -158,8 +167,9 @@ impl<T> LoomPtrRmw<'_, T> {
         self,
         f: impl FnMut(*mut T) -> Option<*mut T>,
     ) -> Result<*mut T, *mut T> {
-        let (s, fail) = self.order.pair();
-        self.atomic.inner.fetch_update(s, fail, f)
+        dispatch_update(self.order, |success, failure| {
+            self.atomic.inner.fetch_update(success, failure, f)
+        })
     }
     /// Attempts an update and returns new pointer or rejection.
     pub fn try_update_and_get(
@@ -176,20 +186,21 @@ impl<T> LoomPtrRmw<'_, T> {
     where
         F: FnMut(*mut T) -> Result<(*mut T, R), E>,
     {
-        let (s, fail) = self.order.pair();
         let mut last = None;
-        let _ = self.atomic.inner.fetch_update(s, fail, |cur| {
-            drop(last.take());
-            match f(cur) {
-                Ok((next, out)) => {
-                    last = Some(Ok(out));
-                    Some(next)
+        let _ = dispatch_update(self.order, |success, failure| {
+            self.atomic.inner.fetch_update(success, failure, |cur| {
+                drop(last.take());
+                match f(cur) {
+                    Ok((next, out)) => {
+                        last = Some(Ok(out));
+                        Some(next)
+                    }
+                    Err(err) => {
+                        last = Some(Err(err));
+                        None
+                    }
                 }
-                Err(err) => {
-                    last = Some(Err(err));
-                    None
-                }
-            }
+            })
         });
         last.expect("Loom invokes the callback before returning")
     }
