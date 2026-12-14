@@ -11,9 +11,9 @@ use std::sync::atomic::Ordering;
 
 use crate::RmwOrder;
 
-// Model the production retry loop with recording closures and the production
-// ordering policy.
-fn try_update_atomic_count_with_ordering<T, L, C, F>(
+// Reference implementation: checks the count retry algorithm and ordering
+// policy using recording closures; it does not exercise the production backend.
+fn reference_try_update_atomic_count_with_ordering<T, L, C, F>(
     mut load: L,
     mut compare_exchange_weak: C,
     mut update: F,
@@ -36,9 +36,9 @@ where
 }
 
 #[test]
-fn test_update_uses_acquire_load_and_acqrel_success_acquire_failure() {
+fn test_reference_model_uses_acquire_load_and_acqrel_success_acquire_failure() {
     let loaded = Cell::new(false);
-    let result = try_update_atomic_count_with_ordering(
+    let result = reference_try_update_atomic_count_with_ordering(
         |ordering| {
             assert_eq!(ordering, Ordering::Acquire);
             loaded.set(true);
@@ -58,9 +58,9 @@ fn test_update_uses_acquire_load_and_acqrel_success_acquire_failure() {
 }
 
 #[test]
-fn test_rejected_update_does_not_compare_exchange() {
+fn test_reference_model_rejected_update_does_not_compare_exchange() {
     let mut cas_calls = 0;
-    let result = try_update_atomic_count_with_ordering(
+    let result = reference_try_update_atomic_count_with_ordering(
         |_| 0_usize,
         |_, _, _, _| {
             cas_calls += 1;
@@ -74,10 +74,10 @@ fn test_rejected_update_does_not_compare_exchange() {
 }
 
 #[test]
-fn test_weak_cas_failure_recomputes_same_input_then_returns_committed_value() {
+fn test_reference_model_injected_same_value_weak_cas_failure_recomputes_then_commits() {
     let mut update_inputs = Vec::new();
     let mut cas_calls = 0;
-    let result = try_update_atomic_count_with_ordering(
+    let result = reference_try_update_atomic_count_with_ordering(
         |ordering| {
             assert_eq!(ordering, Ordering::Acquire);
             1_usize
