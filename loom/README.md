@@ -11,7 +11,7 @@ For a checkout beside the consuming project, add the model package as a local te
 ```toml
 [dev-dependencies]
 loom = "^0.7"
-qubit-atomic-loom = { path = "../rs-atomic/loom" }
+qubit-atomic-loom = { path = "../rs-atomic/loom", version = "^0.0" }
 ```
 
 The path is for local development and must be adjusted to the checkout location. `qubit-atomic-loom` has `publish = false`, so downstream applications cannot use it as a crates.io package. Keep the dependency under `[dev-dependencies]`; production applications use `qubit-atomic` and select the appropriate implementation through their own build configuration. The wrapper has no backend-selection Cargo feature.
