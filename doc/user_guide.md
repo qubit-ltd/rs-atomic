@@ -70,6 +70,8 @@ The closure gives `try_update_with` both the candidate cursor and the business r
 
 Contention can run the closure again with a new observation. Compute the candidate and range inside the closure. Log or enqueue the work after success, using the returned range directly. Queue failures can leave gaps in the allocated IDs. Use shared storage or an external service if IDs have to remain unique across processes or restarts.
 
+For production `Atomic<T>`, `try_update_with` uses weak compare-exchange. A weak compare-exchange can fail spuriously, so the closure may run again even when the atomic value did not change. If retries should happen only after an observed value mismatch, use `try_update_with_strong_cas` instead.
+
 When the bound is fixed and the caller only needs the starting ID, use `try_fetch_add_up_to` directly. The candidate cursor may equal the limit, which leaves `end_exclusive` outside the allocated range. `Relaxed` suffices here because the cursor only allocates IDs.
 
 ## Read, set, and extract a scalar
@@ -533,3 +535,80 @@ This crate requires target support for 8-, 16-, 32-, and 64-bit atomics and poin
 
 - [English README](../README.md)
 - [API documentation](https://docs.rs/qubit-atomic)
+
+## Publish and claim a boolean flag
+
+`Atomic<bool>` is useful when one state transition coordinates a flag and nearby
+payload data. A producer can store its payload, then publish `true` with a Release
+RMW. A consumer that observes the flag with Acquire (or clears it with the
+AcqRel default) can use that synchronization to read the payload. This does not
+make multiple independent fields an atomic snapshot; use `AtomicRef` or a lock
+when they must change together.
+
+```rust
+use qubit_atomic::{Atomic, RmwOrder};
+
+let ready = Atomic::new(false);
+assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
+assert!(ready.fetch_clear()); // default AcqRel
+assert!(!ready.load());       // default Acquire
+```
+
+`fetch_and`, `fetch_or`, `fetch_xor`, `fetch_not`, `fetch_set`, and
+`fetch_clear` return the value before the operation. `set_if_false(new)` and
+`set_if_true(new)` perform one strong compare-exchange: success is `Ok(())`,
+while failure is `Err(observed)`. Even when the new value equals the current
+value, the requested RMW or compare-exchange still occurs, preserving its
+ordering effect.
+
+| Operation | Previous/current value | Default order |
+| --- | --- | --- |
+| `load()` | observed value | Acquire |
+| `store(value)` | no return value | Release |
+| `fetch_*`, `swap`, `compare_exchange`, update methods | operation-specific old/new result | AcqRel (CAS failure Acquire) |
+| `relaxed()` view | operation-specific result | Relaxed |
+| `rmw(RmwOrder::Release)` view | operation-specific result | Release (CAS failure Relaxed) |
+
+Production statics can use `AtomicBool::const_new(false)`. To model interleavings,
+use the separate `qubit-atomic-loom` package described in the [Loom guide](../loom/README.md);
+production and model atomics are selected by the caller's build configuration,
+not a feature in this crate.
+
+## Check concurrent behavior with Loom
+
+Add Loom as a dev dependency of the application test target and the model package
+as a local path dependency while developing in a checkout:
+
+```toml
+[dev-dependencies]
+loom = "^0.7"
+qubit-atomic-loom = { path = "../rs-atomic/loom" }
+```
+
+A runnable model keeps all Loom atomics inside `loom::model`. The closure can be
+executed repeatedly under different schedules, so it should contain model setup
+and assertions rather than external side effects.
+
+```rust
+use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
+
+fn main() {
+    loom::model(|| {
+        let flag = LoomAtomicBool::new(false);
+        let count = LoomAtomicUsize::new(0);
+        assert_eq!(count.fetch_add(1), 0);
+        assert_eq!(count.load(), 1);
+        assert!(!flag.rmw(RmwOrder::Release).fetch_or(true));
+        assert!(flag.fetch_clear());
+        assert!(!flag.load());
+    });
+}
+```
+
+For the model package itself, run `cargo +1.100.1 test --locked -p qubit-atomic-loom`.
+The package is a workspace member and is included in the source package manifest;
+its own `publish = false` means it is not a crates.io dependency. Production
+consumers use `qubit-atomic` from crates.io. Keep Loom out of production
+dependencies; the root production crate has no Loom feature or Loom dependency.
+See [loom/README.md](../loom/README.md) for the standalone package boundary,
+complete type list, raw accessors, pointer safety, and limitations.
