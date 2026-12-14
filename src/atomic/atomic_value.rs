@@ -22,11 +22,6 @@ use super::sealed;
 /// This trait is sealed and hidden from the public documentation. Users should
 /// treat the supported primitive list in [`crate::Atomic`] as the stable API
 /// surface.
-///
-/// ```compile_fail
-/// struct ExternalValue;
-/// impl qubit_atomic::AtomicValue for ExternalValue {}
-/// ```
 #[doc(hidden)]
 pub trait AtomicValue: sealed::Sealed + Copy + Send + Sync + 'static {
     /// Primitive wrapper that implements the atomic operations for this value
@@ -49,3 +44,20 @@ pub trait AtomicValue: sealed::Sealed + Copy + Send + Sync + 'static {
 impl_atomic_value!(bool, atomic_bool_backend::AtomicBoolBackend);
 impl_atomic_value!(f32, atomic_f32_backend::AtomicF32Backend);
 impl_atomic_value!(f64, atomic_f64_backend::AtomicF64Backend);
+
+#[cfg(test)]
+mod tests {
+    use super::AtomicValue;
+    use super::sealed::Sealed;
+
+    fn assert_sealed<T: Sealed>() {}
+
+    fn assert_atomic_value_is_sealed<T: AtomicValue>() {
+        assert_sealed::<T>();
+    }
+
+    #[test]
+    fn atomic_value_requires_sealed() {
+        assert_atomic_value_is_sealed::<u8>();
+    }
+}
