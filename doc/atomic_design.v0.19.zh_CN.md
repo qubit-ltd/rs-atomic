@@ -98,7 +98,7 @@ fn main() -> Result<(), &'static str> {
 | `AtomicUnsignedInteger: AtomicInteger` | 无符号整数的批量有界加减 |
 | `AtomicFloat: AtomicNumber` | f32、f64 的浮点泛型约束 |
 
-五个能力 trait 均公开且密封。bool 只实现 AtomicValue，布尔专属方法在具体 bool 类型上定义。有符号整数目前无需额外约束。泛型容器和 RMW 视图分别在 `T: AtomicNumber` 下定义一次共享加减方法，避免在整数与浮点两个可能重叠的 impl 中重复定义。计数视图的无符号专属操作只对 `CountRmw<'_, usize>` 开放。
+五个能力 trait 均公开且密封。bool 只实现 AtomicValue，布尔专属方法在具体 bool 类型上定义。有符号整数目前无需额外约束。默认 `Atomic<T>` 的加减共享泛型实现，需要 `T: AtomicNumber` 及对应的数值后端约束。有序 `Rmw` 加减由具体整数和浮点类型实现，详见[§6.1 整数](#61-整数)。计数视图的无符号专属操作只对 `CountRmw<'_, usize>` 开放。
 
 ### 3.2 标准 trait 契约
 
@@ -213,7 +213,7 @@ fn reserve(next: &Atomic<u64>, n: u64) -> Result<std::ops::Range<u64>, u64> {
 
 ### 6.1 整数
 
-表中 `x` 是本次观察值，`delta` 与存储同型。除标明返回新值外，均返回旧值。泛型 `Atomic<T>` 的 `fetch_add/sub` 仅在 `T: AtomicNumber` 且 `T::Primitive: AtomicNumberOps<Value = T>` 时可用，对整数和浮点数共用并采用默认顺序。整数和浮点数的有序加减适用于支持相应操作的具体实现。泛型有序视图的加减是早期提案，尚未实现，见[§6.1 整数](#61-整数)。表中其余整数专属操作仅在相应具体特化上可用。所有整数类型遵循相同规则，debug 与 release 行为一致。
+表中 `x` 是本次观察值，`delta` 与存储同型。除标明返回新值外，均返回旧值。泛型 `Atomic<T>` 的 `fetch_add/sub` 仅在 `T: AtomicNumber` 且 `T::Primitive: AtomicNumberOps<Value = T>` 时可用，对整数和浮点数共用并采用默认顺序。整数和浮点数的有序加减适用于支持相应操作的具体实现。泛型有序视图的加减是早期提案，尚未实现。表中其余整数专属操作仅在相应具体特化上可用。所有整数类型遵循相同规则，debug 与 release 行为一致。
 
 | 方法族 | 候选或拒绝规则 | 结果 |
 | --- | --- | --- |
