@@ -255,7 +255,7 @@ impl CountRmw<'_, usize> {
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. This call does not commit a write on rejection; its reported
-            /// observation may be stale by return. The update may be retried after
+    /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_inc_up_to(self, limit: usize) -> Result<usize, usize> {
@@ -279,7 +279,7 @@ impl CountRmw<'_, usize> {
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. This call does not commit a write on rejection; its reported
-            /// observation may be stale by return. The update may be retried after
+    /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_dec_down_to(self, floor: usize) -> Result<usize, usize> {
@@ -306,7 +306,7 @@ impl CountRmw<'_, usize> {
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. This call does not commit a write on rejection; its reported
-            /// observation may be stale by return. The update may be retried after
+    /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_add_up_to(self, delta: usize, limit: usize) -> Result<usize, usize> {
@@ -335,7 +335,7 @@ impl CountRmw<'_, usize> {
     ///
     /// Returns the observed value in `Err` when the checked update is
     /// rejected. This call does not commit a write on rejection; its reported
-            /// observation may be stale by return. The update may be retried after
+    /// observation may be stale by return. The update may be retried after
     /// any weak-CAS failure, including a spurious failure; contention can also
     /// cause retries.
     pub fn try_sub_down_to(self, delta: usize, floor: usize) -> Result<usize, usize> {
