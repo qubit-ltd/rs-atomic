@@ -15,6 +15,27 @@ use super::super::rmw::Rmw;
 use super::super::rmw_order::RmwOrder;
 use super::Atomic;
 
+/// Dispatches one boolean read-modify-write operation with its success ordering.
+///
+/// The operation closure is called exactly once with the underlying standard
+/// boolean atomic and the selected ordering, then its previous value is
+/// returned.
+///
+/// # Type Parameters
+///
+/// * `F` - The single-call operation applied to the underlying atomic.
+///
+/// # Parameters
+///
+/// * `atomic` - The standard boolean atomic that receives the operation.
+/// * `_operation_name` - The operation label recorded by unit-test builds.
+/// * `_operand` - The operand recorded by unit-test builds.
+/// * `order` - The success ordering for the read-modify-write operation.
+/// * `operation` - The standard atomic operation to invoke once.
+///
+/// # Returns
+///
+/// The value observed before the operation is applied.
 fn dispatch_bool_rmw<F>(
     atomic: &AtomicBool,
     _operation_name: &'static str,
