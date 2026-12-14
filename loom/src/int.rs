@@ -1,0 +1,41 @@
+// =============================================================================
+//    Copyright (c) 2025 - 2026 Haixing Hu.
+//
+//    SPDX-License-Identifier: Apache-2.0
+//
+//    Licensed under the Apache License, Version 2.0.
+// =============================================================================
+
+//! Integer atomic wrappers and ordered views.
+
+use crate::common::common_atomic;
+
+macro_rules! integer_atomic {
+    ($name:ident, $loom:ident, $value:ty, $view:ident) => {
+        pub struct $name {
+            inner: loom::sync::atomic::$loom,
+        }
+        common_atomic!(
+            $name,
+            $loom,
+            $value,
+            $view,
+            /// Grants exclusive mutable access to the atomic storage.
+            pub fn with_mut<R>(&mut self, f: impl FnOnce(&mut $value) -> R) -> R {
+                self.inner.with_mut(f)
+            }
+        );
+    };
+}
+integer_atomic!(LoomAtomicU8, AtomicU8, u8, LoomU8Rmw);
+integer_atomic!(LoomAtomicU16, AtomicU16, u16, LoomU16Rmw);
+integer_atomic!(LoomAtomicU32, AtomicU32, u32, LoomU32Rmw);
+#[cfg(target_has_atomic = "64")]
+integer_atomic!(LoomAtomicU64, AtomicU64, u64, LoomU64Rmw);
+integer_atomic!(LoomAtomicUsize, AtomicUsize, usize, LoomUsizeRmw);
+integer_atomic!(LoomAtomicI8, AtomicI8, i8, LoomI8Rmw);
+integer_atomic!(LoomAtomicI16, AtomicI16, i16, LoomI16Rmw);
+integer_atomic!(LoomAtomicI32, AtomicI32, i32, LoomI32Rmw);
+#[cfg(target_has_atomic = "64")]
+integer_atomic!(LoomAtomicI64, AtomicI64, i64, LoomI64Rmw);
+integer_atomic!(LoomAtomicIsize, AtomicIsize, isize, LoomIsizeRmw);
