@@ -129,7 +129,7 @@ fn test_nand_returns_old_value_and_stores_complement_of_conjunction() {
 }
 
 #[test]
-fn model_release_or_and_clear_example() {
+fn test_release_or_and_clear_compose_expected_boolean_state() {
     loom::model(|| {
         let ready = LoomAtomicBool::new(false);
         let count = LoomAtomicUsize::new(0);

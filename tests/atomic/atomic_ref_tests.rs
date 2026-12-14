@@ -183,7 +183,7 @@ fn test_try_update_with_returns_result_or_custom_error() {
 }
 
 #[test]
-fn try_update_with_rejection_releases_retired_snapshot() {
+fn test_try_update_with_rejection_releases_retired_snapshot() {
     let drops = Arc::new(AtomicUsize::new(0));
     let initial = Arc::new(TrackedSnapshot {
         value: 1,

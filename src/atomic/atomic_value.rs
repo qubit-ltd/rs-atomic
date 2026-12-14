@@ -57,7 +57,7 @@ mod tests {
     }
 
     #[test]
-    fn atomic_value_requires_sealed() {
+    fn test_atomic_value_requires_sealed_implementation() {
         assert_atomic_value_is_sealed::<u8>();
     }
 }
