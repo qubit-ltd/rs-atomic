@@ -601,7 +601,9 @@ fn main() {
         let count = LoomAtomicUsize::new(0);
         assert_eq!(count.fetch_add(1), 0);
         assert_eq!(count.load(), 1);
-        assert!(!flag.rmw(RmwOrder::Release).fetch_or(true));
+        let mask = true;
+        assert!(!flag.rmw(RmwOrder::AcqRel).fetch_and(mask)); // old value; same-value RMW
+        assert!(!flag.fetch_set()); // old value is false
         assert!(flag.fetch_clear());
         assert!(!flag.load());
     });

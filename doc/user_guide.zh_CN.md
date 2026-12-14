@@ -593,7 +593,9 @@ fn main() {
         let count = LoomAtomicUsize::new(0);
         assert_eq!(count.fetch_add(1), 0);
         assert_eq!(count.load(), 1);
-        assert!(!flag.rmw(RmwOrder::Release).fetch_or(true));
+        let mask = true;
+        assert!(!flag.rmw(RmwOrder::AcqRel).fetch_and(mask)); // 返回旧值；执行同值读改写
+        assert!(!flag.fetch_set()); // 旧值为 false
         assert!(flag.fetch_clear());
         assert!(!flag.load());
     });
