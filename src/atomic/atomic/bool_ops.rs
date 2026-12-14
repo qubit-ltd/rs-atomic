@@ -190,6 +190,7 @@ impl Rmw<'_, bool> {
     }
 }
 
+/// Default-order boolean operations forwarded to an AcqRel read-modify-write view.
 impl Atomic<bool> {
     /// Sets the value to `true` and returns the previous value.
     #[inline]
@@ -210,30 +211,50 @@ impl Atomic<bool> {
     }
 
     /// Applies logical AND and returns the previous value.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The operand atomically combined with the current value.
     #[inline]
     pub fn fetch_and(&self, value: bool) -> bool {
         self.rmw(RmwOrder::AcqRel).fetch_and(value)
     }
 
     /// Applies logical OR and returns the previous value.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The operand atomically combined with the current value.
     #[inline]
     pub fn fetch_or(&self, value: bool) -> bool {
         self.rmw(RmwOrder::AcqRel).fetch_or(value)
     }
 
     /// Applies logical XOR and returns the previous value.
+    ///
+    /// # Parameters
+    ///
+    /// * `value` - The operand atomically combined with the current value.
     #[inline]
     pub fn fetch_xor(&self, value: bool) -> bool {
         self.rmw(RmwOrder::AcqRel).fetch_xor(value)
     }
 
     /// Sets the value only if it is currently `false`.
+    ///
+    /// # Parameters
+    ///
+    /// * `new` - The value to store when the current value is `false`.
     #[inline]
     pub fn set_if_false(&self, new: bool) -> Result<(), bool> {
         self.rmw(RmwOrder::AcqRel).set_if_false(new)
     }
 
     /// Sets the value only if it is currently `true`.
+    ///
+    /// # Parameters
+    ///
+    /// * `new` - The value to store when the current value is `true`.
     #[inline]
     pub fn set_if_true(&self, new: bool) -> Result<(), bool> {
         self.rmw(RmwOrder::AcqRel).set_if_true(new)
