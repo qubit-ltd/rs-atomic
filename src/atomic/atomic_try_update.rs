@@ -28,9 +28,12 @@ use portable_atomic::AtomicI128;
 use portable_atomic::AtomicU128;
 
 #[cfg(test)]
+type CasDispatch = (bool, Ordering, Ordering, bool);
+
+#[cfg(test)]
 thread_local! {
     static OBSERVATIONS: RefCell<Option<Vec<(Ordering, Ordering, bool)>>> = const { RefCell::new(None) };
-    static CAS_DISPATCHES: RefCell<Option<Vec<(bool, Ordering, Ordering, bool)>>> = const { RefCell::new(None) };
+    static CAS_DISPATCHES: RefCell<Option<Vec<CasDispatch>>> = const { RefCell::new(None) };
 }
 
 #[cfg(test)]
@@ -52,7 +55,7 @@ fn enable_cas_dispatch_observation() {
 }
 
 #[cfg(test)]
-fn take_cas_dispatches() -> Vec<(bool, Ordering, Ordering, bool)> {
+fn take_cas_dispatches() -> Vec<CasDispatch> {
     CAS_DISPATCHES.with(|dispatches| dispatches.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default())
 }
 
