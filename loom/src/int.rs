@@ -39,3 +39,20 @@ integer_atomic!(LoomAtomicI32, AtomicI32, i32, LoomI32Rmw);
 #[cfg(target_has_atomic = "64")]
 integer_atomic!(LoomAtomicI64, AtomicI64, i64, LoomI64Rmw);
 integer_atomic!(LoomAtomicIsize, AtomicIsize, isize, LoomIsizeRmw);
+
+#[cfg(test)]
+mod tests {
+    use crate::{LoomAtomicUsize, RmwOrder};
+
+    #[test]
+    fn test_integer_update_adapter_returns_committed_value() {
+        loom::model(|| {
+            let value = LoomAtomicUsize::new(2);
+            assert_eq!(
+                value.rmw(RmwOrder::Acquire).update_and_get(|old| old + 3),
+                5
+            );
+            assert_eq!(value.load(), 5);
+        });
+    }
+}

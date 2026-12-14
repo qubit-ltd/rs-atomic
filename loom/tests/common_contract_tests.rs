@@ -9,7 +9,7 @@
 use qubit_atomic_loom::{LoomAtomicUsize, Ordering, RmwOrder};
 
 #[test]
-fn default_explicit_ordering_and_updates_follow_contract() {
+fn test_default_explicit_ordering_and_updates_follow_contract() {
     loom::model(|| {
         let value = LoomAtomicUsize::new(4);
         assert_eq!(value.load(), 4);
