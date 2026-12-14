@@ -34,12 +34,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-pub(crate) fn record_cas_dispatch(
-    strong: bool,
-    success: Ordering,
-    failure: Ordering,
-    committed: bool,
-) {
+pub(crate) fn record_cas_dispatch(strong: bool, success: Ordering, failure: Ordering, committed: bool) {
     CAS_DISPATCHES.with(|dispatches| {
         if let Some(dispatches) = dispatches.borrow_mut().as_mut() {
             dispatches.push((strong, success, failure, committed));
@@ -51,23 +46,14 @@ pub(crate) fn record_cas_dispatch(
 fn enable_cas_dispatch_observation() {
     CAS_DISPATCHES.with(|dispatches| {
         let mut dispatches = dispatches.borrow_mut();
-        assert!(
-            dispatches.is_none(),
-            "CAS dispatch observation is already active"
-        );
+        assert!(dispatches.is_none(), "CAS dispatch observation is already active");
         *dispatches = Some(Vec::new());
     });
 }
 
 #[cfg(test)]
 fn take_cas_dispatches() -> Vec<(bool, Ordering, Ordering, bool)> {
-    CAS_DISPATCHES.with(|dispatches| {
-        dispatches
-            .borrow_mut()
-            .as_mut()
-            .map(std::mem::take)
-            .unwrap_or_default()
-    })
+    CAS_DISPATCHES.with(|dispatches| dispatches.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -349,8 +335,7 @@ mod tests {
         {
             let _dispatches = CasDispatchObservationGuard::enable();
             let panic = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                let _ = atomic
-                    .try_update_with_strong_cas::<(), (), _>(|_| panic!("callback panic"));
+                let _ = atomic.try_update_with_strong_cas::<(), (), _>(|_| panic!("callback panic"));
             }));
             assert!(panic.is_err());
             assert_eq!(atomic.load(), 7);

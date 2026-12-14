@@ -627,9 +627,9 @@ where
     ///
     /// A panic from the callback body occurs before commit, so that attempt
     /// performs no update; other writes are not rolled back. A captured value's
-    /// destructor can panic after the callback returns and the candidate commits.
-    /// The candidate remains stored, and the panic alone does not reveal whether
-    /// the write took effect.
+    /// destructor can panic after the callback returns and the candidate
+    /// commits. The candidate remains stored, and the panic alone does not
+    /// reveal whether the write took effect.
     ///
     /// # Examples
     ///
@@ -675,9 +675,9 @@ where
     ///
     /// A panic from the callback body occurs before commit, so that attempt
     /// performs no update; other writes are not rolled back. A captured value's
-    /// destructor can panic after the callback returns and the candidate commits.
-    /// The candidate remains stored, and the panic alone does not reveal whether
-    /// the write took effect.
+    /// destructor can panic after the callback returns and the candidate
+    /// commits. The candidate remains stored, and the panic alone does not
+    /// reveal whether the write took effect.
     ///
     /// # Examples
     ///

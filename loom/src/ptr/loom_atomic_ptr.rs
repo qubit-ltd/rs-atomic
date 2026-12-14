@@ -80,9 +80,9 @@ impl<T> LoomAtomicPtr<T> {
     ///
     /// # Safety
     /// No other thread may access this atomic while the value is read. A prior
-    /// unsynchronized access can also invalidate the raw read; scheduling accesses
-    /// at separate times alone does not establish this requirement. Use ordered
-    /// atomic operations to establish synchronization.
+    /// unsynchronized access can also invalidate the raw read; scheduling
+    /// accesses at separate times alone does not establish this requirement.
+    /// Use ordered atomic operations to establish synchronization.
     pub unsafe fn unsync_load(&self) -> *mut T {
         unsafe { self.inner.unsync_load() }
     }

@@ -48,11 +48,11 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// # Panics
     ///
-    /// A panic from the callback body occurs before its attempt commits, so that
-    /// attempt performs no update; other writes are not rolled back. A captured
-    /// value's destructor can panic after the callback returns and the candidate
-    /// commits. In that case the stored candidate remains, and the panic alone
-    /// does not tell the caller whether the write took effect.
+    /// A panic from the callback body occurs before its attempt commits, so
+    /// that attempt performs no update; other writes are not rolled back. A
+    /// captured value's destructor can panic after the callback returns and the
+    /// candidate commits. In that case the stored candidate remains, and the
+    /// panic alone does not tell the caller whether the write took effect.
     #[must_use = "use the returned value"]
     pub fn try_fetch_update<F>(&self, f: F) -> Result<T, T>
     where
@@ -95,11 +95,11 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// # Panics
     ///
-    /// A panic from the callback body occurs before its attempt commits, so that
-    /// attempt performs no update; other writes are not rolled back. A captured
-    /// value's destructor can panic after the callback returns and the candidate
-    /// commits. In that case the stored candidate remains, and the panic alone
-    /// does not tell the caller whether the write took effect.
+    /// A panic from the callback body occurs before its attempt commits, so
+    /// that attempt performs no update; other writes are not rolled back. A
+    /// captured value's destructor can panic after the callback returns and the
+    /// candidate commits. In that case the stored candidate remains, and the
+    /// panic alone does not tell the caller whether the write took effect.
     #[must_use = "use the returned value"]
     pub fn try_update_and_get<F>(&self, mut f: F) -> Result<T, T>
     where
@@ -157,12 +157,13 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// # Panics
     ///
-    /// A panic in the callback body before commit leaves that attempt's candidate
-    /// uncommitted; writes by the callback or other threads are not rolled back.
-    /// A captured value's destructor can instead panic after the callback returns
-    /// and the candidate commits. The candidate remains stored, and the panic
-    /// alone does not tell the caller whether the write took effect. Candidate or
-    /// temporary result destructors can also panic during retries or cleanup.
+    /// A panic in the callback body before commit leaves that attempt's
+    /// candidate uncommitted; writes by the callback or other threads are not
+    /// rolled back. A captured value's destructor can instead panic after the
+    /// callback returns and the candidate commits. The candidate remains
+    /// stored, and the panic alone does not tell the caller whether the write
+    /// took effect. Candidate or temporary result destructors can also panic
+    /// during retries or cleanup.
     pub fn try_update_with<R, E, F>(&self, mut f: F) -> Result<R, E>
     where
         F: FnMut(T) -> Result<(T, R), E>,
@@ -222,10 +223,10 @@ impl<T: AtomicValue> Atomic<T> {
     ///
     /// # Panics
     ///
-    /// A panic from the callback body leaves that attempt's candidate uncommitted.
-    /// A captured value's destructor may panic after a successful commit; the
-    /// candidate remains stored and the panic alone does not reveal whether the
-    /// write took effect.
+    /// A panic from the callback body leaves that attempt's candidate
+    /// uncommitted. A captured value's destructor may panic after a successful
+    /// commit; the candidate remains stored and the panic alone does not reveal
+    /// whether the write took effect.
     pub fn try_update_with_strong_cas<R, E, F>(&self, mut f: F) -> Result<R, E>
     where
         F: FnMut(T) -> Result<(T, R), E>,
@@ -270,11 +271,11 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// A panic from the callback body occurs before commit, so that attempt does
-    /// not update the atomic; prior writes remain. A captured value's destructor
-    /// can panic after the callback returns and a candidate commits. The candidate
-    /// remains stored, and the panic alone does not reveal whether the write took
-    /// effect.
+    /// A panic from the callback body occurs before commit, so that attempt
+    /// does not update the atomic; prior writes remain. A captured value's
+    /// destructor can panic after the callback returns and a candidate commits.
+    /// The candidate remains stored, and the panic alone does not reveal
+    /// whether the write took effect.
     pub fn fetch_update<F>(self, mut f: F) -> T
     where
         F: FnMut(T) -> T,
@@ -315,11 +316,11 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// A panic from the callback body occurs before commit, so that attempt does
-    /// not update the atomic; prior writes remain. A captured value's destructor
-    /// can panic after the callback returns and a candidate commits. The candidate
-    /// remains stored, and the panic alone does not reveal whether the write took
-    /// effect.
+    /// A panic from the callback body occurs before commit, so that attempt
+    /// does not update the atomic; prior writes remain. A captured value's
+    /// destructor can panic after the callback returns and a candidate commits.
+    /// The candidate remains stored, and the panic alone does not reveal
+    /// whether the write took effect.
     pub fn update_and_get<F>(self, mut f: F) -> T
     where
         F: FnMut(T) -> T,
@@ -367,11 +368,11 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// A panic from the callback body occurs before commit, so that attempt does
-    /// not update the atomic; prior writes remain. A captured value's destructor
-    /// can panic after the callback returns and a candidate commits. The candidate
-    /// remains stored, and the panic alone does not reveal whether the write took
-    /// effect.
+    /// A panic from the callback body occurs before commit, so that attempt
+    /// does not update the atomic; prior writes remain. A captured value's
+    /// destructor can panic after the callback returns and a candidate commits.
+    /// The candidate remains stored, and the panic alone does not reveal
+    /// whether the write took effect.
     pub fn try_fetch_update<F>(self, f: F) -> Result<T, T>
     where
         F: FnMut(T) -> Option<T>,
@@ -412,11 +413,11 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// A panic from the callback body occurs before commit, so that attempt does
-    /// not update the atomic; prior writes remain. A captured value's destructor
-    /// can panic after the callback returns and a candidate commits. The candidate
-    /// remains stored, and the panic alone does not reveal whether the write took
-    /// effect.
+    /// A panic from the callback body occurs before commit, so that attempt
+    /// does not update the atomic; prior writes remain. A captured value's
+    /// destructor can panic after the callback returns and a candidate commits.
+    /// The candidate remains stored, and the panic alone does not reveal
+    /// whether the write took effect.
     pub fn try_update_and_get<F>(self, mut f: F) -> Result<T, T>
     where
         F: FnMut(T) -> Option<T>,
@@ -466,12 +467,12 @@ impl<T: AtomicValue> Rmw<'_, T> {
     ///
     /// # Panics
     ///
-    /// A panic in the callback body before commit leaves that attempt uncommitted;
-    /// writes by the callback or other threads are not rolled back. A captured
-    /// value's destructor can panic after the callback returns and a candidate
-    /// commits. The candidate remains stored, and the panic alone does not reveal
-    /// whether the write took effect. Candidate or temporary result destructors
-    /// can also panic during retries or cleanup.
+    /// A panic in the callback body before commit leaves that attempt
+    /// uncommitted; writes by the callback or other threads are not rolled
+    /// back. A captured value's destructor can panic after the callback returns
+    /// and a candidate commits. The candidate remains stored, and the panic
+    /// alone does not reveal whether the write took effect. Candidate or
+    /// temporary result destructors can also panic during retries or cleanup.
     pub fn try_update_with<R, E, F>(self, mut f: F) -> Result<R, E>
     where
         F: FnMut(T) -> Result<(T, R), E>,

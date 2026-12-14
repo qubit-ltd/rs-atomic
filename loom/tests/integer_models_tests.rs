@@ -127,7 +127,9 @@ macro_rules! unsigned_integer_contract_tests {
                 assert_eq!(overflow.load(), <$ty>::MAX);
                 let batch_overflow = $atomic::new(<$ty>::MAX);
                 assert_eq!(
-                    batch_overflow.rmw(RmwOrder::AcqRel).try_fetch_add_up_to(1, <$ty>::MAX),
+                    batch_overflow
+                        .rmw(RmwOrder::AcqRel)
+                        .try_fetch_add_up_to(1, <$ty>::MAX),
                     Err(<$ty>::MAX)
                 );
                 assert_eq!(batch_overflow.load(), <$ty>::MAX);

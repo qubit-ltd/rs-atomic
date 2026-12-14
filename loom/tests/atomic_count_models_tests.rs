@@ -173,5 +173,11 @@ macro_rules! publication_test {
     };
 }
 
-publication_test!(test_loom_reference_model_unsigned_decrements_publish_zero_transition, LoomAtomicUsize);
-publication_test!(test_loom_reference_model_signed_decrements_publish_zero_transition, LoomAtomicIsize);
+publication_test!(
+    test_loom_reference_model_unsigned_decrements_publish_zero_transition,
+    LoomAtomicUsize
+);
+publication_test!(
+    test_loom_reference_model_signed_decrements_publish_zero_transition,
+    LoomAtomicIsize
+);
