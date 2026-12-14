@@ -404,8 +404,8 @@ impl AtomicCount {
     /// # Returns
     ///
     /// `Ok(new)` if committed, or `Err(observed)` if the increment overflows
-    /// or exceeds the limit. This call does not commit a write on rejection. Its reported
-    /// observation may be stale by return. Weak-CAS failure,
+    /// or exceeds the limit. This call does not commit a write on rejection.
+    /// Its reported observation may be stale by return. Weak-CAS failure,
     /// including spurious failure, may cause another attempt; contention can
     /// also cause retries.
     ///
@@ -431,10 +431,10 @@ impl AtomicCount {
     /// # Returns
     ///
     /// `Ok(new)` if committed, or `Err(observed)` if subtraction underflows or
-    /// would cross below the floor. This call does not commit a write on rejection. Its reported
-    /// observation may be stale by return. Weak-CAS failure,
-    /// including spurious failure, may cause another attempt; contention can
-    /// also cause retries.
+    /// would cross below the floor. This call does not commit a write on
+    /// rejection. Its reported observation may be stale by return. Weak-CAS
+    /// failure, including spurious failure, may cause another attempt;
+    /// contention can also cause retries.
     ///
     /// # Errors
     ///
