@@ -7,35 +7,56 @@
 // =============================================================================
 
 //! Pointer atomic wrapper and ordered view.
+//!
+//! Pointer values pass through Loom unchanged. The wrapper never dereferences
+//! them and never owns their pointees; callers must keep each pointee alive for
+//! every use of its address, including uses by modeled threads.
 
 use crate::{
     RmwOrder,
     common::{dispatch_compare_exchange, dispatch_swap, dispatch_update},
 };
 
-/// Loom pointer atomic; pointed-to storage remains caller-owned.
+/// A Loom atomic pointer whose pointee remains caller-owned.
+///
+/// The pointer address is passed to Loom unchanged. This type never dereferences
+/// the pointer or manages the pointee's lifetime, so callers must ensure that
+/// every pointee remains valid for as long as any thread may use its address.
 pub struct LoomAtomicPtr<T> {
     inner: loom::sync::atomic::AtomicPtr<T>,
 }
 impl<T> LoomAtomicPtr<T> {
     /// Creates an atomic pointer without taking ownership of its pointee.
+    ///
+    /// The address is stored unchanged. The caller remains responsible for
+    /// keeping any pointee alive while its address can be used.
     pub fn new(value: *mut T) -> Self {
         Self {
             inner: loom::sync::atomic::AtomicPtr::new(value),
         }
     }
-    /// Consumes the wrapper and returns its pointer.
+    /// Consumes the wrapper and returns its stored pointer.
+    ///
+    /// This does not access or take ownership of the pointee.
     pub fn into_inner(self) -> *mut T {
         self.inner.into_inner()
     }
-    /// Borrows the underlying Loom atomic.
+    /// Borrows the same underlying Loom atomic used by this wrapper.
+    ///
+    /// Native atomic operations through this reference share the wrapper's
+    /// state and may use Loom's full pointer atomic API.
     pub fn as_loom_atomic(&self) -> &loom::sync::atomic::AtomicPtr<T> {
         &self.inner
     }
-    /// Reads without synchronization; caller guarantees exclusive access.
+    /// Reads the pointer without synchronization.
+    ///
+    /// The caller must ensure no other thread accesses the atomic for the
+    /// duration of this read. This is the safety precondition of Loom's
+    /// `AtomicPtr::unsync_load`; it does not permit dereferencing the pointer.
     ///
     /// # Safety
-    /// No other thread may access this atomic while this value is read.
+    /// No other thread may access this atomic while this value is read, as
+    /// required by Loom's `AtomicPtr::unsync_load`.
     pub unsafe fn unsync_load(&self) -> *mut T {
         unsafe { self.inner.unsync_load() }
     }
@@ -81,7 +102,10 @@ impl<T> LoomAtomicPtr<T> {
     pub fn seq_cst(&self) -> LoomPtrRmw<'_, T> {
         self.rmw(RmwOrder::SeqCst)
     }
-    /// Grants mutable access to the pointer slot without accessing its pointee.
+    /// Grants exclusive mutable access to the pointer slot.
+    ///
+    /// The closure borrows only the stored pointer slot; it does not borrow,
+    /// dereference, or take ownership of the pointee.
     pub fn with_mut<R>(&mut self, f: impl FnOnce(&mut *mut T) -> R) -> R {
         self.inner.with_mut(f)
     }
