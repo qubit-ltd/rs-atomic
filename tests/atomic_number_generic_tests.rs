@@ -38,3 +38,20 @@ fn test_generic_atomic_number_supports_arithmetic_operations() {
     assert_eq!(primitive.load(), 8);
     assert_eq!(value.load(), 6);
 }
+
+#[test]
+fn test_generic_integer_division_by_zero_leaves_storage_unchanged() {
+    let primitive = i32::new_primitive(6);
+    let result = std::panic::catch_unwind(|| divide(&primitive, 0_i32));
+
+    assert!(result.is_err());
+    assert_eq!(primitive.load(), 6);
+}
+
+#[test]
+fn test_generic_float_division_by_positive_zero_commits_infinity() {
+    let primitive = f64::new_primitive(6.0);
+
+    assert_eq!(divide(&primitive, 0.0_f64), 6.0);
+    assert_eq!(primitive.load(), f64::INFINITY);
+}
