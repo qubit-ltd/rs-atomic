@@ -183,6 +183,40 @@ fn test_try_update_with_returns_result_or_custom_error() {
 }
 
 #[test]
+fn try_update_with_rejection_releases_retired_snapshot() {
+    let drops = Arc::new(AtomicUsize::new(0));
+    let initial = Arc::new(TrackedSnapshot {
+        value: 1,
+        drops: Arc::clone(&drops),
+    });
+    let initial_weak = Arc::downgrade(&initial);
+    let atomic = AtomicRef::new(Arc::clone(&initial));
+    drop(initial);
+
+    let replacement = Arc::new(TrackedSnapshot {
+        value: 2,
+        drops: Arc::clone(&drops),
+    });
+    let result = atomic.try_update_with(|current| {
+        assert_eq!(current.value, 1);
+        assert!(initial_weak
+            .upgrade()
+            .is_some_and(|snapshot| Arc::ptr_eq(current, &snapshot)));
+
+        atomic.store(Arc::clone(&replacement));
+        assert!(Arc::ptr_eq(&atomic.load(), &replacement));
+        assert_eq!(drops.load(Ordering::Relaxed), 0);
+
+        Err::<(Arc<TrackedSnapshot>, ()), _>("rejected after replacement")
+    });
+
+    assert_eq!(result, Err("rejected after replacement"));
+    assert!(Arc::ptr_eq(&atomic.load(), &replacement));
+    assert!(initial_weak.upgrade().is_none());
+    assert_eq!(drops.load(Ordering::Relaxed), 1);
+}
+
+#[test]
 fn test_try_update_with_drops_failed_round_and_returns_committed_result() {
     let snapshot_drops = Arc::new(AtomicUsize::new(0));
     let initial = Arc::new(TrackedSnapshot {
