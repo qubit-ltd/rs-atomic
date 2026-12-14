@@ -14,9 +14,10 @@ use qubit_atomic_loom::LoomAtomicUsize;
 use qubit_atomic_loom::Ordering;
 use qubit_atomic_loom::RmwOrder;
 
-// Model the native backend retry loop with Loom atomics and the production
-// ordering policy.
-fn try_update_atomic_count_with_ordering<T, L, C, F>(
+// Reference implementation: explores count retry and ordering behavior under
+// Loom atomics. It does not exercise the production backend or model
+// production weak-CAS spurious failures.
+fn reference_try_update_atomic_count_with_ordering<T, L, C, F>(
     mut load: L,
     mut compare_exchange_weak: C,
     mut update: F,
@@ -44,7 +45,7 @@ struct CountPublicationState<T> {
 }
 
 fn loom_increment_once(counter: &LoomAtomicUsize) -> usize {
-    try_update_atomic_count_with_ordering(
+    reference_try_update_atomic_count_with_ordering(
         |ordering| {
             assert_eq!(ordering, Ordering::Acquire);
             counter.as_loom_atomic().load(Ordering::Acquire)
@@ -62,7 +63,7 @@ fn loom_increment_once(counter: &LoomAtomicUsize) -> usize {
 }
 
 fn loom_decrement_once(counter: &LoomAtomicUsize) -> Option<usize> {
-    try_update_atomic_count_with_ordering(
+    reference_try_update_atomic_count_with_ordering(
         |ordering| {
             assert_eq!(ordering, Ordering::Acquire);
             counter.as_loom_atomic().load(Ordering::Acquire)
@@ -79,7 +80,7 @@ fn loom_decrement_once(counter: &LoomAtomicUsize) -> Option<usize> {
 }
 
 #[test]
-fn test_loom_competing_increments_return_linearized_values() {
+fn test_loom_reference_model_competing_increments_return_linearized_values() {
     model(|| {
         let counter = LoomArc::new(LoomAtomicUsize::new(0));
         let first_counter = LoomArc::clone(&counter);
@@ -99,7 +100,7 @@ fn test_loom_competing_increments_return_linearized_values() {
 }
 
 #[test]
-fn test_loom_competing_decrements_from_one_have_exact_results() {
+fn test_loom_reference_model_competing_decrements_from_one_have_exact_results() {
     model(|| {
         let counter = LoomArc::new(LoomAtomicUsize::new(1));
         let first_counter = LoomArc::clone(&counter);
@@ -132,7 +133,7 @@ macro_rules! publication_test {
                     let state = LoomArc::clone(&state);
                     handles.push(loom_spawn(move || {
                         state.data[index].as_loom_atomic().store(1, Ordering::Relaxed);
-                        let result = try_update_atomic_count_with_ordering(
+                        let result = reference_try_update_atomic_count_with_ordering(
                             |ordering| state.counter.as_loom_atomic().load(ordering),
                             |current, next, success, failure| {
                                 state
@@ -172,5 +173,5 @@ macro_rules! publication_test {
     };
 }
 
-publication_test!(test_loom_unsigned_decrements_publish_zero_transition, LoomAtomicUsize);
-publication_test!(test_loom_signed_decrements_publish_zero_transition, LoomAtomicIsize);
+publication_test!(test_loom_reference_model_unsigned_decrements_publish_zero_transition, LoomAtomicUsize);
+publication_test!(test_loom_reference_model_signed_decrements_publish_zero_transition, LoomAtomicIsize);
