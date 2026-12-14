@@ -11,8 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use super::support::DropTracked;
 use qubit_atomic::Atomic;
+
+use super::support::DropTracked;
 
 #[test]
 fn test_default_from_debug_display_impls() {
