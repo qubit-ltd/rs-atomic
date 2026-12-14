@@ -47,12 +47,12 @@ fn loom_increment_once(counter: &LoomAtomicUsize) -> usize {
     try_update_atomic_count_with_ordering(
         |ordering| {
             assert_eq!(ordering, Ordering::Acquire);
-            counter.load(Ordering::Acquire)
+            counter.as_loom_atomic().load(Ordering::Acquire)
         },
         |current, next, success, failure| {
             assert_eq!(success, Ordering::AcqRel);
             assert_eq!(failure, Ordering::Acquire);
-            counter.compare_exchange_weak(current, next, success, failure)
+            counter.as_loom_atomic().compare_exchange_weak(current, next, success, failure)
         },
         |current| current.checked_add(1),
     )
@@ -63,12 +63,12 @@ fn loom_decrement_once(counter: &LoomAtomicUsize) -> Option<usize> {
     try_update_atomic_count_with_ordering(
         |ordering| {
             assert_eq!(ordering, Ordering::Acquire);
-            counter.load(Ordering::Acquire)
+            counter.as_loom_atomic().load(Ordering::Acquire)
         },
         |current, next, success, failure| {
             assert_eq!(success, Ordering::AcqRel);
             assert_eq!(failure, Ordering::Acquire);
-            counter.compare_exchange_weak(current, next, success, failure)
+            counter.as_loom_atomic().compare_exchange_weak(current, next, success, failure)
         },
         |current| current.checked_sub(1),
     )
@@ -90,7 +90,7 @@ fn test_loom_competing_increments_return_linearized_values() {
         results.sort_unstable();
 
         assert_eq!(results, [1, 2]);
-        assert_eq!(counter.load(Ordering::Acquire), 2);
+        assert_eq!(counter.as_loom_atomic().load(Ordering::Acquire), 2);
     });
 }
 
@@ -110,7 +110,7 @@ fn test_loom_competing_decrements_from_one_have_exact_results() {
         results.sort_unstable();
 
         assert_eq!(results, [None, Some(0)]);
-        assert_eq!(counter.load(Ordering::Acquire), 0);
+        assert_eq!(counter.as_loom_atomic().load(Ordering::Acquire), 0);
     });
 }
 
@@ -127,11 +127,11 @@ macro_rules! publication_test {
                 for index in 0..2 {
                     let state = LoomArc::clone(&state);
                     handles.push(loom_spawn(move || {
-                        state.data[index].store(1, Ordering::Relaxed);
+                        state.data[index].as_loom_atomic().store(1, Ordering::Relaxed);
                         let result = try_update_atomic_count_with_ordering(
-                            |ordering| state.counter.load(ordering),
+                            |ordering| state.counter.as_loom_atomic().load(ordering),
                             |current, next, success, failure| {
-                                state.counter.compare_exchange_weak(
+                                state.counter.as_loom_atomic().compare_exchange_weak(
                                     current,
                                     next,
                                     success,
@@ -141,8 +141,8 @@ macro_rules! publication_test {
                             |current| current.checked_sub(1),
                         );
                         if result == Some(0) {
-                            assert_eq!(state.data[0].load(Ordering::Relaxed), 1);
-                            assert_eq!(state.data[1].load(Ordering::Relaxed), 1);
+                            assert_eq!(state.data[0].as_loom_atomic().load(Ordering::Relaxed), 1);
+                            assert_eq!(state.data[1].as_loom_atomic().load(Ordering::Relaxed), 1);
                         }
                         result
                     }));
@@ -150,9 +150,9 @@ macro_rules! publication_test {
 
                 let observed_state = LoomArc::clone(&state);
                 let observer = loom_spawn(move || {
-                    if observed_state.counter.load(Ordering::Acquire) == 0 {
-                        assert_eq!(observed_state.data[0].load(Ordering::Relaxed), 1);
-                        assert_eq!(observed_state.data[1].load(Ordering::Relaxed), 1);
+                    if observed_state.counter.as_loom_atomic().load(Ordering::Acquire) == 0 {
+                        assert_eq!(observed_state.data[0].as_loom_atomic().load(Ordering::Relaxed), 1);
+                        assert_eq!(observed_state.data[1].as_loom_atomic().load(Ordering::Relaxed), 1);
                     }
                 });
 
@@ -164,7 +164,7 @@ macro_rules! publication_test {
                 observer.join().expect("observer thread should not panic");
 
                 assert_eq!(results, [Some(0), Some(1)]);
-                assert_eq!(state.counter.load(Ordering::Acquire), 0);
+                assert_eq!(state.counter.as_loom_atomic().load(Ordering::Acquire), 0);
             });
         }
     };
