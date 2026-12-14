@@ -171,6 +171,12 @@ macro_rules! signed_bounded_contract_tests {
                 assert_eq!(decrement.try_fetch_dec_down_to(-2), Err(-2));
                 assert_eq!(decrement.load(), -2);
 
+                let across_zero = $atomic::new(-2 as $ty);
+                assert_eq!(across_zero.fetch_max(3), -2);
+                assert_eq!(across_zero.load(), 3);
+                assert_eq!(across_zero.fetch_max(-1), 3);
+                assert_eq!(across_zero.load(), 3);
+
                 let overflow = $atomic::new(<$ty>::MAX);
                 assert_eq!(overflow.try_fetch_inc_up_to(<$ty>::MAX), Err(<$ty>::MAX));
                 assert_eq!(overflow.load(), <$ty>::MAX);
