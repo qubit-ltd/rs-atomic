@@ -60,9 +60,9 @@ impl LoomAtomicBool {
     /// # Safety
     ///
     /// The atomic value must currently be invisible to other threads. This read
-    /// does not establish synchronization, and prior accesses without a happens-before
-    /// relationship may violate Loom's model. Use a normally ordered atomic read
-    /// when accessing the value concurrently.
+    /// does not establish synchronization, and prior accesses without a
+    /// happens-before relationship may violate Loom's model. Use a normally
+    /// ordered atomic read when accessing the value concurrently.
     pub unsafe fn unsync_load(&self) -> bool {
         unsafe { self.inner.unsync_load() }
     }
