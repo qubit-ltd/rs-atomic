@@ -11,11 +11,31 @@
 use crate::{Ordering, RmwOrder};
 
 /// Passes the success ordering to a native operation without adding retries.
+///
+/// # Type Parameters
+/// - `R`: operation result.
+///
+/// # Parameters
+/// - `order`: RMW ordering policy; only its success ordering is used.
+/// - `call`: native operation that receives that success ordering.
+///
+/// # Returns
+/// The value returned by `call`.
 pub(crate) fn dispatch_swap<R>(order: RmwOrder, call: impl FnOnce(Ordering) -> R) -> R {
     call(order.pair().0)
 }
 
 /// Passes both orderings to a compare-exchange operation.
+///
+/// # Type Parameters
+/// - `R`: operation result.
+///
+/// # Parameters
+/// - `order`: RMW ordering policy.
+/// - `call`: native CAS operation that receives success and failure orderings.
+///
+/// # Returns
+/// The value returned by `call`.
 pub(crate) fn dispatch_compare_exchange<R>(
     order: RmwOrder,
     call: impl FnOnce(Ordering, Ordering) -> R,
@@ -25,6 +45,16 @@ pub(crate) fn dispatch_compare_exchange<R>(
 }
 
 /// Passes both orderings to Loom's retrying update operation.
+///
+/// # Type Parameters
+/// - `R`: operation result.
+///
+/// # Parameters
+/// - `order`: RMW ordering policy.
+/// - `call`: Loom update operation that receives success and failure orderings.
+///
+/// # Returns
+/// The value returned by `call`.
 pub(crate) fn dispatch_update<R>(order: RmwOrder, call: impl FnOnce(Ordering, Ordering) -> R) -> R {
     let (success, failure) = order.pair();
     call(success, failure)
@@ -127,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn shared_dispatch_helpers_forward_all_five_order_pairs() {
+    fn test_shared_dispatch_helpers_forward_all_five_order_pairs() {
         let policies = [
             (RmwOrder::Relaxed, (Ordering::Relaxed, Ordering::Relaxed)),
             (RmwOrder::Acquire, (Ordering::Acquire, Ordering::Acquire)),
@@ -187,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn update_adapter_returns_committed_associated_result() {
+    fn test_update_adapter_returns_committed_associated_result() {
         loom::model(|| {
             let value = LoomAtomicUsize::new(4);
             let result = value

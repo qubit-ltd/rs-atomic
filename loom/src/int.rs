@@ -366,7 +366,7 @@ unsigned_bounded_ops!(LoomAtomicUsize, LoomUsizeRmw, usize);
 
 #[cfg(test)]
 mod tests {
-    use crate::{Ordering, RmwOrder};
+    use crate::{LoomAtomicUsize, Ordering, RmwOrder};
 
     #[test]
     fn integer_dispatch_forwards_native_and_update_orderings_once() {
@@ -398,5 +398,17 @@ mod tests {
             assert_eq!(returned, 13);
             assert_eq!(update_calls, 1);
         }
+    }
+
+    #[test]
+    fn test_integer_update_adapter_returns_committed_value() {
+        loom::model(|| {
+            let value = LoomAtomicUsize::new(2);
+            assert_eq!(
+                value.rmw(RmwOrder::Acquire).update_and_get(|old| old + 3),
+                5
+            );
+            assert_eq!(value.load(), 5);
+        });
     }
 }
