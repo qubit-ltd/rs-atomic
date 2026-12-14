@@ -17,6 +17,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  atomic-package-tests:
+    name: Package tests (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [qubit-atomic, qubit-atomic-loom]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - run: cargo +1.100.1 test --locked -p ${{ matrix.package }}
+
   locked-feature-preflight:
     runs-on: ubuntu-latest
     outputs:
