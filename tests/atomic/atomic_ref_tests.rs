@@ -410,6 +410,33 @@ fn test_store_old_value_drop_panic_occurs_after_publication() {
 }
 
 #[test]
+fn test_successful_updates_unwind_when_retired_snapshot_drop_panics() {
+    type Update = fn(&AtomicRef<DropPanicOnce>, &Arc<DropPanicOnce>);
+    let updates: [(&str, Update); 3] = [
+        ("update_and_get", |atomic, candidate| {
+            let _ = atomic.update_and_get(|_| Arc::clone(candidate));
+        }),
+        ("try_update_and_get", |atomic, candidate| {
+            let _ = atomic.try_update_and_get(|_| Some(Arc::clone(candidate)));
+        }),
+        ("try_update_with", |atomic, candidate| {
+            let _ = atomic.try_update_with(|_| Ok::<_, ()>((Arc::clone(candidate), "committed")));
+        }),
+    ];
+
+    for (name, update) in updates {
+        let (old, disarm) = DropPanicOnce::armed("retired snapshot");
+        let atomic = AtomicRef::from_value(old);
+        let candidate = Arc::new(DropPanicOnce::inert("candidate"));
+        let result = catch_unwind(AssertUnwindSafe(|| update(&atomic, &candidate)));
+
+        disarm.store(false, Ordering::SeqCst);
+        assert_eq!(panic_source(&result), Some("retired snapshot"), "{name}");
+        assert!(Arc::ptr_eq(&atomic.load(), &candidate), "{name}");
+    }
+}
+
+#[test]
 fn test_update_callback_panic_leaves_candidate_unpublished() {
     let current = Arc::new(DropPanicOnce::inert("current"));
     let candidate = Arc::new(DropPanicOnce::inert("candidate"));
