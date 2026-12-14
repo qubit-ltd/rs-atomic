@@ -76,7 +76,7 @@ Scalars default to `Acquire` loads, `Release` stores, and `AcqRel` read-modify-w
 ## Learn more
 
 - [English user guide](doc/user_guide.md) for concurrent integration, API usage, snapshot publication, and troubleshooting.
-- [Loom model guide](loom/README.md) for exhaustive concurrency models.
+- [Loom model guide](https://github.com/qubit-ltd/rs-atomic/blob/main/loom/README.md) for exhaustive concurrency models. The model package is maintained in the repository and is not part of the production crate archive.
 - [API documentation](https://docs.rs/qubit-atomic)
 
 ## Testing

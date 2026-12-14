@@ -570,9 +570,12 @@ ordering effect.
 | `rmw(RmwOrder::Release)` view | operation-specific result | Release (CAS failure Relaxed) |
 
 Production statics can use `AtomicBool::const_new(false)`. To model interleavings,
-use the separate `qubit-atomic-loom` package described in the [Loom guide](../loom/README.md);
-production and model atomics are selected by the caller's build configuration,
-not a feature in this crate.
+use the separate `qubit-atomic-loom` package maintained in the repository's
+[`loom/` directory](https://github.com/qubit-ltd/rs-atomic/tree/main/loom),
+described in the [Loom guide](https://github.com/qubit-ltd/rs-atomic/blob/main/loom/README.md).
+The model package is not shipped in the production crate archive. Production
+and model atomics are selected by the caller's build configuration, not a feature
+in this crate.
 
 ## Check concurrent behavior with Loom
 
@@ -606,9 +609,10 @@ fn main() {
 ```
 
 For the model package itself, run `cargo +1.100.1 test --locked -p qubit-atomic-loom`.
-The package is a workspace member and is included in the source package manifest;
-its own `publish = false` means it is not a crates.io dependency. Production
-consumers use `qubit-atomic` from crates.io. Keep Loom out of production
-dependencies; the root production crate has no Loom feature or Loom dependency.
-See [loom/README.md](../loom/README.md) for the standalone package boundary,
+The package is available from the repository's [`loom/` directory](https://github.com/qubit-ltd/rs-atomic/tree/main/loom),
+not in the production crate archive. It declares `publish = false`, so it is not
+a crates.io dependency. Production consumers use `qubit-atomic` from crates.io.
+Keep Loom out of production dependencies; the root production crate has no Loom
+feature or Loom dependency.
+See the repository's [Loom README](https://github.com/qubit-ltd/rs-atomic/blob/main/loom/README.md) for the standalone package boundary,
 complete type list, raw accessors, pointer safety, and limitations.

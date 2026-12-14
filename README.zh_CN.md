@@ -75,7 +75,7 @@ fn clear_ready() -> bool {
 
 - [中文使用手册](doc/user_guide.zh_CN.md)涵盖并发接入、各组 API 的用法、配置发布和排障。
 - [API 文档](https://docs.rs/qubit-atomic)
-- [Loom 模型指南](loom/README.zh_CN.md)，介绍并发模型检查。
+- [Loom 模型指南](https://github.com/qubit-ltd/rs-atomic/blob/main/loom/README.zh_CN.md)，介绍并发模型检查。模型包维护在仓库中，不随生产 crate 的归档发布。
 
 ## 测试
 

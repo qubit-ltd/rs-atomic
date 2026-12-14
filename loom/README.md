@@ -83,4 +83,4 @@ Loom 0.7.3 implements weak compare-exchange by delegating to strong compare-exch
 
 ## Packaging
 
-The production package manifest includes `/loom/**` and `/doc/**`, so the source package contains these guides and model source. `qubit-atomic-loom` itself declares `publish = false`; it is a workspace and local path package, not an independently published release. Keep production dependencies and production examples free of the model crate. In a downstream checkout use a local path for development, or vendor/fork the source if a published application needs a maintained model dependency.
+The model package lives in the repository's [`loom/` directory](https://github.com/qubit-ltd/rs-atomic/tree/main/loom). It is not included in the production `qubit-atomic` crate archive. `qubit-atomic-loom` declares `publish = false`; use it from a repository checkout as a workspace or local path package. Keep production dependencies and examples free of the model crate. Applications that need to maintain models outside this repository can vendor or fork the model source.
