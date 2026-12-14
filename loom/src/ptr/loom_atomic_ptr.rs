@@ -209,8 +209,9 @@ impl<T> LoomAtomicPtr<T> {
     /// - `new`: replacement address when `old` matches.
     ///
     /// # Returns
-    /// `Ok(old)` on success or `Err(observed)` on failure, including spurious
-    /// failure.
+    /// `Ok(old)` on success or `Err(observed)` on address mismatch. This Loom
+    /// implementation forwards to strong compare-exchange and does not model
+    /// production weak-CAS spurious failure.
     pub fn compare_exchange_weak(&self, old: *mut T, new: *mut T) -> Result<*mut T, *mut T> {
         self.rmw(RmwOrder::AcqRel).compare_exchange_weak(old, new)
     }

@@ -20,8 +20,10 @@ use super::rmw_order::RmwOrder;
 /// compare-exchange, including a spurious failure, may retry the update;
 /// contention can also cause retries. Each success returns the value committed
 /// by that operation; a rejected update returns its observed value without
-/// writing. Batch bounds are intentionally unavailable because signed deltas
-/// could reverse direction and defeat a one-sided limit.
+/// writing. A concurrent update may change the current value before the error
+/// is returned, so a rejection at zero can still report zero after another
+/// thread increments. Batch bounds are intentionally unavailable because
+/// signed deltas could reverse direction and defeat a one-sided limit.
 ///
 /// # Examples
 ///

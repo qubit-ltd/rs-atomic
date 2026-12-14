@@ -23,21 +23,21 @@ Construct model atomics inside the `loom::model` closure. Loom runs the closure 
 ```rust
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
-fn main() {
+#[test]
+fn model_release_or_and_clear_example() {
     loom::model(|| {
-        let flag = LoomAtomicBool::new(false);
+        let ready = LoomAtomicBool::new(false);
         let count = LoomAtomicUsize::new(0);
-
-        assert_eq!(count.fetch_add(1), 0); // old value
+        assert_eq!(count.fetch_add(1), 0);
         assert_eq!(count.load(), 1);
-        assert!(!flag.rmw(RmwOrder::Release).fetch_or(true));
-        assert!(flag.fetch_clear()); // default AcqRel, returns old value
-        assert!(!flag.load());
+        assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
+        assert!(ready.fetch_clear());
+        assert!(!ready.load());
     });
 }
 ```
 
-Run the package's own tests from the repository root with `cargo +1.100.1 test --locked -p qubit-atomic-loom`. For a downstream model, run the consuming package's test target with its usual Cargo command. Keep I/O, logging, and other irreversible work out of model closures because Loom may execute them repeatedly.
+Run the named example from the repository root with `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests model_release_or_and_clear_example -- --exact`; run the full package suite with `cargo +1.100.1 test --locked -p qubit-atomic-loom`. For a downstream model, run the consuming package's test target with its usual Cargo command. Keep I/O, logging, and other irreversible work out of model closures because Loom may execute them repeatedly.
 
 ## Types and shared operations
 
@@ -81,7 +81,7 @@ For operations not covered by the wrapper, `as_loom_atomic()` borrows the same u
 
 The wrapper covers Loom's supported atomic primitives. There is no model type for 128-bit integers, floating point, `AtomicCount`, `AtomicSignedCount`, or `AtomicRef`. Production-only layout and static APIs such as `const_new` and `as_std_atomic` are not present. Model atomics require runtime construction inside an active model; production statics remain available through `qubit-atomic`.
 
-Loom 0.7.3 implements weak compare-exchange by delegating to strong compare-exchange, so this backend does not explore spurious weak-CAS failure. SeqCst atomics follow Loom's modeled semantics and limitations; do not treat the model as proof of behavior outside Loom's model. Models can only establish properties represented by their threads, state, and assertions.
+Loom 0.7.3 implements weak compare-exchange by delegating to strong compare-exchange, so this backend does not explore spurious weak-CAS failure. Production weak compare-exchange follows the selected atomic backend and may fail spuriously; that behavior is outside this model. SeqCst atomics follow Loom's modeled semantics and limitations; do not treat the model as proof of behavior outside Loom's model. Models can only establish properties represented by their threads, state, and assertions.
 
 ## Packaging
 

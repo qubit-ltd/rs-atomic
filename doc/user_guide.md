@@ -211,7 +211,7 @@ assert_eq!(balance.try_sub(-2), Ok(5));
 assert_eq!(AtomicSignedCount::new(isize::MIN).try_dec(), Err(isize::MIN));
 ```
 
-An arithmetic rejection, whether returned as `Err(observed)` or reported by a panic, means this call made no write. Concurrent callers may still change the value. If cleanup needs to release a count during destruction, handle the checked error explicitly to avoid unwinding on an underflow.
+An arithmetic rejection, whether returned as `Err(observed)` or reported by a panic, means this call made no write. The error or panic reports the value observed by this attempt, not a later value: for example, a decrement rejected at zero can still report `0` even if another thread increments immediately afterward. Concurrent callers may still change the value. If cleanup needs to release a count during destruction, handle the checked error explicitly to avoid unwinding on an underflow.
 
 ## Claim one-time work with a flag
 
@@ -398,7 +398,7 @@ fn main() {
 
 A new read gets the new configuration in this example, while the old guard keeps its original snapshot alive. Run `cargo run --example reference` to exercise publication and a rejected edit. `compare_exchange` compares `Arc` allocation identity. `as_arc()` borrows the reference already held by the guard. On a conflict, recompute the edit from the returned snapshot or report a version conflict. Reinstalling the same allocation can make an older expected reference match again. Use a fresh allocation on every publication or track versions when intermediate changes matter. [Reference example](../examples/reference.rs)
 
-`store` publishes directly. `swap` also hands the old snapshot to the caller. Old snapshots survive until their last owner releases them. If a payload destructor can panic, releasing the old value can unwind after publication, and dropping a rejected candidate can unwind before the conflict is returned. A panic alone cannot tell the application whether publication occurred.
+`store` publishes directly. `swap` also hands the old snapshot to the caller. Old snapshots survive until their last owner releases them. If a payload destructor can panic, releasing the old value can unwind after publication, and dropping a rejected candidate can unwind before the conflict is returned. The completed publication is not rolled back by a later panic; another write, including one performed by a captured value's destructor, can still change the current snapshot.
 
 ### Choose a snapshot publication method
 
@@ -471,6 +471,12 @@ assert_eq!(metric.try_update_and_get(|current| {
 }), Err(3.0));
 ```
 
+## Migrate from legacy atomic APIs
+
+A value loaded from an atomic and passed to `AtomicRef::new(current.load())` becomes the initial snapshot of a new, independent container. To let several owners observe updates to the same container, wrap that `AtomicRef` in `Arc` and use `Arc::clone` on the outer `Arc`; cloning the loaded payload does not share the container.
+
+For scalar atomics, `as_std_atomic()` borrows the same standard integer or boolean atomic storage, and `as_std_bits()` borrows the integer storage underlying a float. Coordinate direct and wrapper accesses under one ordering protocol. These accessors are not available for every backend; 128-bit values are available only when the target/backend supports them and do not expose these standard-library accessors. Consult the target-specific API for the exact 128-bit accessors and bounds.
+
 ## Initialize statics and use target-specific access
 
 The names under `atomic::primitive` are aliases of `Atomic<T>`. Use `new` at runtime and the concrete type's `const_new` for statics. This metric saturates at its maximum value.
@@ -512,7 +518,7 @@ assert_eq!(f32::from_bits(bits), 1.25);
 
 Distinguish a returned observation, an application error, and a panic. For `Err(observed)` from compare-exchange, recompute from that observation when appropriate. A weak exchange can also fail spuriously. For a checked or bounded update, inspect the observed value, delta, and threshold before retrying. Repeating the same parameters can yield the same rejection. With `try_update_with`, define an application error that carries the reason and any useful observation, such as the allocator's `Unavailable { next }`.
 
-For a panic, check whether it came from counter arithmetic, the callback body, or destruction of a captured value, reference payload, or temporary result. A bounds panic or a panic inside the callback body before commit leaves that attempt uncommitted. If a by-value callback capture panics during destruction after the callback returned normally, the candidate may already be committed; storage retains it, and the panic alone cannot establish whether the write took effect. After a failed reference CAS, dropping its candidate or previous observation can panic and stop retries. After successful publication, dropping the replaced snapshot can panic before return even though the commit took effect. Use application-level idempotency or recovery rules to decide whether external work is safe to retry. An atomic result covers one container.
+For a panic, check whether it came from counter arithmetic, the callback body, or destruction of a captured value, reference payload, or temporary result. A bounds panic or a panic inside the callback body before commit leaves that attempt uncommitted. If a by-value callback capture panics during destruction after the callback returned normally, the candidate may already be committed; that later panic does not roll back the commit, and another write, including one from the captured value's destructor, may change the current value. After a failed reference CAS, dropping its candidate or previous observation can panic and stop retries. After successful publication, dropping the replaced snapshot can panic before return even though the commit took effect. Use application-level idempotency or recovery rules to decide whether external work is safe to retry. An atomic result covers one container.
 
 ## Limits and performance
 
@@ -549,7 +555,7 @@ when they must change together.
 use qubit_atomic::{Atomic, RmwOrder};
 
 let ready = Atomic::new(false);
-assert!(!ready.rmw(RmwOrder::AcqRel).fetch_or(true));
+assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
 assert!(ready.fetch_clear()); // default AcqRel
 assert!(!ready.load());       // default Acquire
 ```
@@ -595,22 +601,21 @@ and assertions rather than external side effects.
 ```text
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
-fn main() {
+#[test]
+fn model_release_or_and_clear_example() {
     loom::model(|| {
-        let flag = LoomAtomicBool::new(false);
+        let ready = LoomAtomicBool::new(false);
         let count = LoomAtomicUsize::new(0);
         assert_eq!(count.fetch_add(1), 0);
         assert_eq!(count.load(), 1);
-        let mask = true;
-        assert!(!flag.rmw(RmwOrder::AcqRel).fetch_and(mask)); // old value; same-value RMW
-        assert!(!flag.fetch_set()); // old value is false
-        assert!(flag.fetch_clear());
-        assert!(!flag.load());
+        assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
+        assert!(ready.fetch_clear());
+        assert!(!ready.load());
     });
 }
 ```
 
-For the model package itself, run `cargo +1.100.1 test --locked -p qubit-atomic-loom`.
+Run the named example with `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests model_release_or_and_clear_example -- --exact`; this executes one test.
 The package is available from the repository's [`loom/` directory](https://github.com/qubit-ltd/rs-atomic/tree/main/loom),
 not in the production crate archive. It declares `publish = false`, so it is not
 a crates.io dependency. Production consumers use `qubit-atomic` from crates.io.
