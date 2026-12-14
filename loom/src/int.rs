@@ -324,6 +324,39 @@ macro_rules! unsigned_bounded_ops {
     };
 }
 
+macro_rules! signed_bounded_ops {
+    ($atomic:ident, $view:ident, $value:ty) => {
+        impl $atomic {
+            /// Increments when the result is at most `limit`.
+            pub fn try_fetch_inc_up_to(&self, limit: $value) -> Result<$value, $value> {
+                self.rmw(crate::RmwOrder::AcqRel).try_fetch_inc_up_to(limit)
+            }
+            /// Decrements when the result is at least `floor`.
+            pub fn try_fetch_dec_down_to(&self, floor: $value) -> Result<$value, $value> {
+                self.rmw(crate::RmwOrder::AcqRel)
+                    .try_fetch_dec_down_to(floor)
+            }
+        }
+        impl $view<'_> {
+            /// Increments when the result is at most `limit`.
+            pub fn try_fetch_inc_up_to(self, limit: $value) -> Result<$value, $value> {
+                self.try_fetch_update(|old| old.checked_add(1).filter(|next| *next <= limit))
+            }
+            /// Decrements when the result is at least `floor`.
+            pub fn try_fetch_dec_down_to(self, floor: $value) -> Result<$value, $value> {
+                self.try_fetch_update(|old| old.checked_sub(1).filter(|next| *next >= floor))
+            }
+        }
+    };
+}
+
+signed_bounded_ops!(LoomAtomicI8, LoomI8Rmw, i8);
+signed_bounded_ops!(LoomAtomicI16, LoomI16Rmw, i16);
+signed_bounded_ops!(LoomAtomicI32, LoomI32Rmw, i32);
+#[cfg(target_has_atomic = "64")]
+signed_bounded_ops!(LoomAtomicI64, LoomI64Rmw, i64);
+signed_bounded_ops!(LoomAtomicIsize, LoomIsizeRmw, isize);
+
 unsigned_bounded_ops!(LoomAtomicU8, LoomU8Rmw, u8);
 unsigned_bounded_ops!(LoomAtomicU16, LoomU16Rmw, u16);
 unsigned_bounded_ops!(LoomAtomicU32, LoomU32Rmw, u32);

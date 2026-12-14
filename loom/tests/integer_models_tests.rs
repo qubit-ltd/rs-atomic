@@ -120,6 +120,27 @@ macro_rules! unsigned_integer_contract_tests {
     };
 }
 
+macro_rules! signed_bounded_contract_tests {
+    ($test:ident, $atomic:ident, $ty:ty) => {
+        #[test]
+        fn $test() {
+            loom::model(|| {
+                let increment = $atomic::new(1 as $ty);
+                assert_eq!(increment.try_fetch_inc_up_to(2), Ok(1));
+                assert_eq!(increment.load(), 2);
+                assert_eq!(increment.try_fetch_inc_up_to(2), Err(2));
+                assert_eq!(increment.load(), 2);
+
+                let decrement = $atomic::new(-1 as $ty);
+                assert_eq!(decrement.try_fetch_dec_down_to(-2), Ok(-1));
+                assert_eq!(decrement.load(), -2);
+                assert_eq!(decrement.try_fetch_dec_down_to(-2), Err(-2));
+                assert_eq!(decrement.load(), -2);
+            });
+        }
+    };
+}
+
 integer_contract_tests!(i8_contract, LoomAtomicI8, i8);
 integer_contract_tests!(i16_contract, LoomAtomicI16, i16);
 integer_contract_tests!(i32_contract, LoomAtomicI32, i32);
@@ -141,6 +162,13 @@ use qubit_atomic_loom::{LoomAtomicI64, LoomAtomicU64};
 integer_contract_tests!(i64_contract, LoomAtomicI64, i64);
 #[cfg(target_has_atomic = "64")]
 unsigned_integer_contract_tests!(u64_contract, u64_bounded_updates, LoomAtomicU64, u64);
+
+signed_bounded_contract_tests!(i8_bounded_updates, LoomAtomicI8, i8);
+signed_bounded_contract_tests!(i16_bounded_updates, LoomAtomicI16, i16);
+signed_bounded_contract_tests!(i32_bounded_updates, LoomAtomicI32, i32);
+signed_bounded_contract_tests!(isize_bounded_updates, LoomAtomicIsize, isize);
+#[cfg(target_has_atomic = "64")]
+signed_bounded_contract_tests!(i64_bounded_updates, LoomAtomicI64, i64);
 
 #[test]
 fn two_threads_increment_and_return_associated_results() {
