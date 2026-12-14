@@ -491,7 +491,12 @@ fn test_update_returns_only_committed_result() {
         }
         Ok::<_, ()>((
             previous + 1,
-            (previous..previous + 1, DropTracked { drops: Arc::clone(&drops) }),
+            (
+                previous..previous + 1,
+                DropTracked {
+                    drops: Arc::clone(&drops),
+                },
+            ),
         ))
     });
     assert!(calls >= 2);
@@ -508,21 +513,24 @@ fn test_update_returns_only_committed_result() {
     let drops = Arc::new(AtomicUsize::new(0));
     let mut calls = 0;
     let mut first = true;
-    let result = atomic
-        .rmw(qubit_atomic::RmwOrder::Release)
-        .try_update_with(|previous| {
-            assert_eq!(drops.load(Ordering::Relaxed), calls);
-            calls += 1;
-            if first {
-                first = false;
-                assert_eq!(previous, 3);
-                atomic.store(8);
-            }
-            Ok::<_, ()>((
-                previous + 1,
-                (previous..previous + 1, DropTracked { drops: Arc::clone(&drops) }),
-            ))
-        });
+    let result = atomic.rmw(qubit_atomic::RmwOrder::Release).try_update_with(|previous| {
+        assert_eq!(drops.load(Ordering::Relaxed), calls);
+        calls += 1;
+        if first {
+            first = false;
+            assert_eq!(previous, 3);
+            atomic.store(8);
+        }
+        Ok::<_, ()>((
+            previous + 1,
+            (
+                previous..previous + 1,
+                DropTracked {
+                    drops: Arc::clone(&drops),
+                },
+            ),
+        ))
+    });
     assert!(calls >= 2);
     let (range, marker) = result.unwrap();
     assert_eq!(range, 8..9);
