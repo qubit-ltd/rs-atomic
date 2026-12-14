@@ -1,7 +1,7 @@
 {
   "site_title": "Rust project",
   "default_language": "en",
-  "deploy": true,
+  "deploy": false,
   "languages": {
     "en": {
       "readme": "README.md",
