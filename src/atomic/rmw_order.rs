@@ -26,7 +26,8 @@ pub enum RmwOrder {
 }
 
 impl RmwOrder {
-    /// Returns the success and failure orderings for this policy, in that order.
+    /// Returns the success and failure orderings for this policy, in that
+    /// order.
     pub const fn pair(self) -> (Ordering, Ordering) {
         match self {
             Self::Relaxed => (Ordering::Relaxed, Ordering::Relaxed),

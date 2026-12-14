@@ -6,10 +6,14 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-use qubit_atomic_loom::{
-    LoomAtomicI8, LoomAtomicI16, LoomAtomicI32, LoomAtomicIsize, LoomAtomicU8, LoomAtomicU16,
-    LoomAtomicU32, LoomAtomicUsize,
-};
+use qubit_atomic_loom::LoomAtomicI8;
+use qubit_atomic_loom::LoomAtomicI16;
+use qubit_atomic_loom::LoomAtomicI32;
+use qubit_atomic_loom::LoomAtomicIsize;
+use qubit_atomic_loom::LoomAtomicU8;
+use qubit_atomic_loom::LoomAtomicU16;
+use qubit_atomic_loom::LoomAtomicU32;
+use qubit_atomic_loom::LoomAtomicUsize;
 
 macro_rules! integer_contract_tests {
     ($test:ident, $atomic:ident, $ty:ty) => {
@@ -148,15 +152,12 @@ integer_contract_tests!(isize_contract, LoomAtomicIsize, isize);
 unsigned_integer_contract_tests!(u8_contract, u8_bounded_updates, LoomAtomicU8, u8);
 unsigned_integer_contract_tests!(u16_contract, u16_bounded_updates, LoomAtomicU16, u16);
 unsigned_integer_contract_tests!(u32_contract, u32_bounded_updates, LoomAtomicU32, u32);
-unsigned_integer_contract_tests!(
-    usize_contract,
-    usize_bounded_updates,
-    LoomAtomicUsize,
-    usize
-);
+unsigned_integer_contract_tests!(usize_contract, usize_bounded_updates, LoomAtomicUsize, usize);
 
 #[cfg(target_has_atomic = "64")]
-use qubit_atomic_loom::{LoomAtomicI64, LoomAtomicU64};
+use qubit_atomic_loom::LoomAtomicI64;
+#[cfg(target_has_atomic = "64")]
+use qubit_atomic_loom::LoomAtomicU64;
 
 #[cfg(target_has_atomic = "64")]
 integer_contract_tests!(i64_contract, LoomAtomicI64, i64);
@@ -193,20 +194,13 @@ fn test_two_threads_increment_and_return_associated_results() {
         let associated_value = Arc::new(LoomAtomicUsize::new(0));
         let first = {
             let value = Arc::clone(&associated_value);
-            thread::spawn(move || {
-                value.try_update_with(|old| Ok::<_, ()>((old + 1, (old, old + 1))))
-            })
+            thread::spawn(move || value.try_update_with(|old| Ok::<_, ()>((old + 1, (old, old + 1)))))
         };
         let second = {
             let value = Arc::clone(&associated_value);
-            thread::spawn(move || {
-                value.try_update_with(|old| Ok::<_, ()>((old + 1, (old, old + 1))))
-            })
+            thread::spawn(move || value.try_update_with(|old| Ok::<_, ()>((old + 1, (old, old + 1)))))
         };
-        let mut updates = [
-            first.join().unwrap().unwrap(),
-            second.join().unwrap().unwrap(),
-        ];
+        let mut updates = [first.join().unwrap().unwrap(), second.join().unwrap().unwrap()];
         updates.sort_unstable();
         assert_eq!(updates, [(0, 1), (1, 2)]);
         assert_eq!(associated_value.load(), 2);

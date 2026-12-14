@@ -54,7 +54,8 @@ impl LoomAtomicBool {
         &self.inner
     }
 
-    /// Reads without synchronization; the caller must guarantee no concurrent access.
+    /// Reads without synchronization; the caller must guarantee no concurrent
+    /// access.
     ///
     /// # Safety
     ///
@@ -111,10 +112,7 @@ impl LoomAtomicBool {
     ///
     /// * `order` - Ordering policy for the operation.
     pub fn rmw(&self, order: RmwOrder) -> LoomBoolRmw<'_> {
-        LoomBoolRmw {
-            atomic: self,
-            order,
-        }
+        LoomBoolRmw { atomic: self, order }
     }
 
     /// Creates a Relaxed read-modify-write view.
@@ -153,8 +151,7 @@ impl LoomAtomicBool {
     /// * `expected` - Value to compare against.
     /// * `new` - Value to store when the comparison succeeds.
     pub fn compare_exchange_weak(&self, expected: bool, new: bool) -> Result<bool, bool> {
-        self.rmw(RmwOrder::AcqRel)
-            .compare_exchange_weak(expected, new)
+        self.rmw(RmwOrder::AcqRel).compare_exchange_weak(expected, new)
     }
 
     /// Applies a total update using AcqRel ordering and returns the old value.
@@ -184,7 +181,8 @@ impl LoomAtomicBool {
         self.rmw(RmwOrder::AcqRel).try_fetch_update(f)
     }
 
-    /// Attempts an update using AcqRel ordering and returns the committed value.
+    /// Attempts an update using AcqRel ordering and returns the committed
+    /// value.
     ///
     /// # Parameters
     ///
@@ -193,7 +191,8 @@ impl LoomAtomicBool {
         self.rmw(RmwOrder::AcqRel).try_update_and_get(f)
     }
 
-    /// Attempts an update using AcqRel ordering and returns its associated result.
+    /// Attempts an update using AcqRel ordering and returns its associated
+    /// result.
     ///
     /// # Type Parameters
     ///
@@ -203,7 +202,8 @@ impl LoomAtomicBool {
     ///
     /// # Parameters
     ///
-    /// * `f` - Function returning a replacement and result, or an error to reject it.
+    /// * `f` - Function returning a replacement and result, or an error to
+    ///   reject it.
     pub fn try_update_with<R, E, F>(&self, f: F) -> Result<R, E>
     where
         F: FnMut(bool) -> Result<(bool, R), E>,
@@ -247,17 +247,20 @@ impl LoomAtomicBool {
         self.rmw(RmwOrder::AcqRel).fetch_xor(value)
     }
 
-    /// Atomically complements using AcqRel ordering and returns the previous value.
+    /// Atomically complements using AcqRel ordering and returns the previous
+    /// value.
     pub fn fetch_not(&self) -> bool {
         self.rmw(RmwOrder::AcqRel).fetch_not()
     }
 
-    /// Atomically sets to true using AcqRel ordering and returns the previous value.
+    /// Atomically sets to true using AcqRel ordering and returns the previous
+    /// value.
     pub fn fetch_set(&self) -> bool {
         self.rmw(RmwOrder::AcqRel).fetch_set()
     }
 
-    /// Atomically clears to false using AcqRel ordering and returns the previous value.
+    /// Atomically clears to false using AcqRel ordering and returns the
+    /// previous value.
     pub fn fetch_clear(&self) -> bool {
         self.rmw(RmwOrder::AcqRel).fetch_clear()
     }

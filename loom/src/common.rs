@@ -8,7 +8,8 @@
 
 //! Shared generation for Loom atomic containers and ordered views.
 
-use crate::{Ordering, RmwOrder};
+use crate::Ordering;
+use crate::RmwOrder;
 
 /// Passes the success ordering to a native operation without adding retries.
 ///
@@ -36,10 +37,7 @@ pub(crate) fn dispatch_swap<R>(order: RmwOrder, call: impl FnOnce(Ordering) -> R
 ///
 /// # Returns
 /// The value returned by `call`.
-pub(crate) fn dispatch_compare_exchange<R>(
-    order: RmwOrder,
-    call: impl FnOnce(Ordering, Ordering) -> R,
-) -> R {
+pub(crate) fn dispatch_compare_exchange<R>(order: RmwOrder, call: impl FnOnce(Ordering, Ordering) -> R) -> R {
     let (success, failure) = order.pair();
     call(success, failure)
 }
@@ -165,7 +163,9 @@ pub(crate) use common_atomic;
 
 #[cfg(test)]
 mod tests {
-    use crate::{LoomAtomicUsize, Ordering, RmwOrder};
+    use crate::LoomAtomicUsize;
+    use crate::Ordering;
+    use crate::RmwOrder;
 
     #[derive(Debug, PartialEq)]
     enum DispatchCall {
@@ -193,22 +193,16 @@ mod tests {
             });
             assert_eq!(swapped, success);
 
-            let strong =
-                super::dispatch_compare_exchange(order, |actual_success, actual_failure| {
-                    calls.push(DispatchCall::CompareExchange(
-                        actual_success,
-                        actual_failure,
-                    ));
-                    // Equal expected and new values still dispatch a successful CAS.
-                    Ok::<_, usize>(7)
-                });
+            let strong = super::dispatch_compare_exchange(order, |actual_success, actual_failure| {
+                calls.push(DispatchCall::CompareExchange(actual_success, actual_failure));
+                // Equal expected and new values still dispatch a successful
+                // CAS.
+                Ok::<_, usize>(7)
+            });
             assert_eq!(strong, Ok(7));
 
             let weak = super::dispatch_compare_exchange(order, |actual_success, actual_failure| {
-                calls.push(DispatchCall::CompareExchangeWeak(
-                    actual_success,
-                    actual_failure,
-                ));
+                calls.push(DispatchCall::CompareExchangeWeak(actual_success, actual_failure));
                 // A mismatched expected value preserves the observed value.
                 Err::<usize, _>(9)
             });

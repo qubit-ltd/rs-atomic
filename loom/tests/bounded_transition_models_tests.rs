@@ -9,11 +9,10 @@
 use loom::model::Builder;
 use loom::model::model;
 use loom::sync::Arc;
+use loom::thread;
+use qubit_atomic::RmwOrder;
 use qubit_atomic_loom::LoomAtomicUsize;
 use qubit_atomic_loom::Ordering;
-use loom::thread;
-
-use qubit_atomic::RmwOrder;
 
 // The publication case bounds Loom to 100 branch steps and two preemptions;
 // these small histories do not model unbounded executions.
@@ -25,7 +24,10 @@ fn add_once(value: &LoomAtomicUsize, delta: usize, limit: usize) -> Result<usize
         let Some(next) = old.checked_add(delta).filter(|&n| n <= limit) else {
             return Err(old);
         };
-        match value.as_loom_atomic().compare_exchange_weak(old, next, success, failure) {
+        match value
+            .as_loom_atomic()
+            .compare_exchange_weak(old, next, success, failure)
+        {
             Ok(_) => return Ok(old),
             Err(actual) => old = actual,
         }
@@ -39,7 +41,10 @@ fn sub_once(value: &LoomAtomicUsize, delta: usize, floor: usize) -> Result<usize
         let Some(next) = old.checked_sub(delta).filter(|&n| n >= floor) else {
             return Err(old);
         };
-        match value.as_loom_atomic().compare_exchange_weak(old, next, success, failure) {
+        match value
+            .as_loom_atomic()
+            .compare_exchange_weak(old, next, success, failure)
+        {
             Ok(_) => return Ok(old),
             Err(actual) => old = actual,
         }

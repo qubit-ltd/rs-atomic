@@ -32,14 +32,35 @@ mod common;
 mod int;
 mod ptr;
 
-pub use bool::{LoomAtomicBool, LoomBoolRmw};
-pub use int::{
-    LoomAtomicI8, LoomAtomicI16, LoomAtomicI32, LoomAtomicIsize, LoomAtomicU8, LoomAtomicU16,
-    LoomAtomicU32, LoomAtomicUsize, LoomI8Rmw, LoomI16Rmw, LoomI32Rmw, LoomIsizeRmw, LoomU8Rmw,
-    LoomU16Rmw, LoomU32Rmw, LoomUsizeRmw,
-};
+pub use bool::LoomAtomicBool;
+pub use bool::LoomBoolRmw;
+pub use int::LoomAtomicI8;
+pub use int::LoomAtomicI16;
+pub use int::LoomAtomicI32;
 #[cfg(target_has_atomic = "64")]
-pub use int::{LoomAtomicI64, LoomAtomicU64, LoomI64Rmw, LoomU64Rmw};
-pub use loom::sync::atomic::{Ordering, fence, spin_loop_hint};
-pub use ptr::{LoomAtomicPtr, LoomPtrRmw};
+pub use int::LoomAtomicI64;
+pub use int::LoomAtomicIsize;
+pub use int::LoomAtomicU8;
+pub use int::LoomAtomicU16;
+pub use int::LoomAtomicU32;
+#[cfg(target_has_atomic = "64")]
+pub use int::LoomAtomicU64;
+pub use int::LoomAtomicUsize;
+pub use int::LoomI8Rmw;
+pub use int::LoomI16Rmw;
+pub use int::LoomI32Rmw;
+#[cfg(target_has_atomic = "64")]
+pub use int::LoomI64Rmw;
+pub use int::LoomIsizeRmw;
+pub use int::LoomU8Rmw;
+pub use int::LoomU16Rmw;
+pub use int::LoomU32Rmw;
+#[cfg(target_has_atomic = "64")]
+pub use int::LoomU64Rmw;
+pub use int::LoomUsizeRmw;
+pub use loom::sync::atomic::Ordering;
+pub use loom::sync::atomic::fence;
+pub use loom::sync::atomic::spin_loop_hint;
+pub use ptr::LoomAtomicPtr;
+pub use ptr::LoomPtrRmw;
 pub use qubit_atomic::RmwOrder;

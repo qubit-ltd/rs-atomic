@@ -8,9 +8,11 @@
 
 //! Pointer atomic container and its default-order operations.
 
+use loom::sync::atomic::AtomicPtr;
+use loom::sync::atomic::Ordering;
+
 use super::LoomPtrRmw;
 use crate::RmwOrder;
-use loom::sync::atomic::{AtomicPtr, Ordering};
 
 /// A Loom atomic pointer that leaves pointee ownership with the caller.
 ///
@@ -51,7 +53,8 @@ impl<T> LoomAtomicPtr<T> {
         }
     }
 
-    /// Consumes the wrapper and returns its stored address without accessing the pointee.
+    /// Consumes the wrapper and returns its stored address without accessing
+    /// the pointee.
     ///
     /// # Returns
     /// The pointer value stored in this atomic.
@@ -61,7 +64,8 @@ impl<T> LoomAtomicPtr<T> {
 
     /// Borrows the same Loom atomic used by this wrapper.
     ///
-    /// Native atomic calls through the reference observe and modify this wrapper's state.
+    /// Native atomic calls through the reference observe and modify this
+    /// wrapper's state.
     ///
     /// # Returns
     /// A shared reference to the underlying pointer atomic.
@@ -128,7 +132,8 @@ impl<T> LoomAtomicPtr<T> {
         self.inner.store(value, Ordering::SeqCst)
     }
 
-    /// Creates a borrowed view that applies the selected ordering to RMW operations.
+    /// Creates a borrowed view that applies the selected ordering to RMW
+    /// operations.
     ///
     /// # Parameters
     /// - `order`: success ordering and its corresponding CAS failure ordering.
@@ -136,10 +141,7 @@ impl<T> LoomAtomicPtr<T> {
     /// # Returns
     /// A view borrowing this pointer atomic.
     pub fn rmw(&self, order: RmwOrder) -> LoomPtrRmw<'_, T> {
-        LoomPtrRmw {
-            atomic: self,
-            order,
-        }
+        LoomPtrRmw { atomic: self, order }
     }
 
     /// Creates a Relaxed read-modify-write view.
@@ -158,7 +160,8 @@ impl<T> LoomAtomicPtr<T> {
         self.rmw(RmwOrder::SeqCst)
     }
 
-    /// Provides exclusive mutable access to the pointer slot, not to its pointee.
+    /// Provides exclusive mutable access to the pointer slot, not to its
+    /// pointee.
     ///
     /// # Type Parameters
     /// - `R`: value returned by the access closure.
@@ -183,7 +186,8 @@ impl<T> LoomAtomicPtr<T> {
         self.rmw(RmwOrder::AcqRel).swap(value)
     }
 
-    /// Performs a strong compare-exchange using default AcqRel/Acquire orderings.
+    /// Performs a strong compare-exchange using default AcqRel/Acquire
+    /// orderings.
     ///
     /// # Parameters
     /// - `old`: expected address.
@@ -202,7 +206,8 @@ impl<T> LoomAtomicPtr<T> {
     /// - `new`: replacement address when `old` matches.
     ///
     /// # Returns
-    /// `Ok(old)` on success or `Err(observed)` on failure, including spurious failure.
+    /// `Ok(old)` on success or `Err(observed)` on failure, including spurious
+    /// failure.
     pub fn compare_exchange_weak(&self, old: *mut T, new: *mut T) -> Result<*mut T, *mut T> {
         self.rmw(RmwOrder::AcqRel).compare_exchange_weak(old, new)
     }
@@ -210,7 +215,8 @@ impl<T> LoomAtomicPtr<T> {
     /// Applies a total update using default AcqRel/Acquire orderings.
     ///
     /// # Parameters
-    /// - `f`: callback producing a replacement address; contention may call it repeatedly.
+    /// - `f`: callback producing a replacement address; contention may call it
+    ///   repeatedly.
     ///
     /// # Returns
     /// The address observed before the successful update.
@@ -221,7 +227,8 @@ impl<T> LoomAtomicPtr<T> {
     /// Applies a total update and returns its committed address.
     ///
     /// # Parameters
-    /// - `f`: callback producing a replacement address; contention may call it repeatedly.
+    /// - `f`: callback producing a replacement address; contention may call it
+    ///   repeatedly.
     ///
     /// # Returns
     /// The address committed by the successful update.
@@ -236,10 +243,7 @@ impl<T> LoomAtomicPtr<T> {
     ///
     /// # Returns
     /// `Ok(old)` after a commit or `Err(observed)` when the callback rejects.
-    pub fn try_fetch_update(
-        &self,
-        f: impl FnMut(*mut T) -> Option<*mut T>,
-    ) -> Result<*mut T, *mut T> {
+    pub fn try_fetch_update(&self, f: impl FnMut(*mut T) -> Option<*mut T>) -> Result<*mut T, *mut T> {
         self.rmw(RmwOrder::AcqRel).try_fetch_update(f)
     }
 
@@ -250,10 +254,7 @@ impl<T> LoomAtomicPtr<T> {
     ///
     /// # Returns
     /// `Ok(new)` after a commit or `Err(observed)` when the callback rejects.
-    pub fn try_update_and_get(
-        &self,
-        f: impl FnMut(*mut T) -> Option<*mut T>,
-    ) -> Result<*mut T, *mut T> {
+    pub fn try_update_and_get(&self, f: impl FnMut(*mut T) -> Option<*mut T>) -> Result<*mut T, *mut T> {
         self.rmw(RmwOrder::AcqRel).try_update_and_get(f)
     }
 
@@ -265,10 +266,12 @@ impl<T> LoomAtomicPtr<T> {
     /// - `F`: callback type.
     ///
     /// # Parameters
-    /// - `f`: callback proposing an address and result, or rejecting; it may run repeatedly under contention.
+    /// - `f`: callback proposing an address and result, or rejecting; it may
+    ///   run repeatedly under contention.
     ///
     /// # Returns
-    /// The callback result from the final successful proposal or final rejection.
+    /// The callback result from the final successful proposal or final
+    /// rejection.
     pub fn try_update_with<R, E, F>(&self, f: F) -> Result<R, E>
     where
         F: FnMut(*mut T) -> Result<(*mut T, R), E>,

@@ -13,24 +13,24 @@ use crate::common::common_atomic;
 macro_rules! integer_atomic {
     ($name:ident, $loom:ident, $value:ty, $view:ident) => {
         #[doc = concat!(
-                            "A Loom-backed atomic wrapper for `",
-                            stringify!($value),
-                            "` values. Construct it at runtime inside an active `loom::model`.\n\n",
-                            "# Examples\n",
-                            "```\n",
-                            "use qubit_atomic_loom::",
-                            stringify!($name),
-                            ";\n\n",
-                            "loom::model(|| {\n",
-                            "    let value = ",
-                            stringify!($name),
-                            "::new(0 as ",
-                            stringify!($value),
-                            ");\n",
-                            "    assert_eq!(value.load(), 0);\n",
-                            "});\n",
-                            "```"
-                        )]
+                                            "A Loom-backed atomic wrapper for `",
+                                            stringify!($value),
+                                            "` values. Construct it at runtime inside an active `loom::model`.\n\n",
+                                            "# Examples\n",
+                                            "```\n",
+                                            "use qubit_atomic_loom::",
+                                            stringify!($name),
+                                            ";\n\n",
+                                            "loom::model(|| {\n",
+                                            "    let value = ",
+                                            stringify!($name),
+                                            "::new(0 as ",
+                                            stringify!($value),
+                                            ");\n",
+                                            "    assert_eq!(value.load(), 0);\n",
+                                            "});\n",
+                                            "```"
+                                        )]
         pub struct $name {
             inner: loom::sync::atomic::$loom,
         }
@@ -110,15 +110,18 @@ macro_rules! integer_atomic {
             pub fn try_fetch_add(&self, value: $value) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel).try_fetch_add(value)
             }
-            /// Subtracts if representable and returns the previous value or rejected value.
+            /// Subtracts if representable and returns the previous value or rejected
+            /// value.
             pub fn try_fetch_sub(&self, value: $value) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel).try_fetch_sub(value)
             }
-            /// Increments if representable and returns the previous value or rejected value.
+            /// Increments if representable and returns the previous value or rejected
+            /// value.
             pub fn try_fetch_inc(&self) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel).try_fetch_inc()
             }
-            /// Decrements if representable and returns the previous value or rejected value.
+            /// Decrements if representable and returns the previous value or rejected
+            /// value.
             pub fn try_fetch_dec(&self) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel).try_fetch_dec()
             }
@@ -126,66 +129,55 @@ macro_rules! integer_atomic {
             pub fn try_add_and_get(&self, value: $value) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel).try_add_and_get(value)
             }
-            /// Subtracts if representable and returns the committed value or rejected value.
+            /// Subtracts if representable and returns the committed value or rejected
+            /// value.
             pub fn try_sub_and_get(&self, value: $value) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel).try_sub_and_get(value)
             }
-            /// Increments if representable and returns the committed value or rejected value.
+            /// Increments if representable and returns the committed value or rejected
+            /// value.
             pub fn try_inc_and_get(&self) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel).try_inc_and_get()
             }
-            /// Decrements if representable and returns the committed value or rejected value.
+            /// Decrements if representable and returns the committed value or rejected
+            /// value.
             pub fn try_dec_and_get(&self) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel).try_dec_and_get()
             }
             /// Adds with saturation and returns the previous value.
             pub fn fetch_saturating_add(&self, value: $value) -> $value {
-                self.rmw(crate::RmwOrder::AcqRel)
-                    .fetch_saturating_add(value)
+                self.rmw(crate::RmwOrder::AcqRel).fetch_saturating_add(value)
             }
             /// Subtracts with saturation and returns the previous value.
             pub fn fetch_saturating_sub(&self, value: $value) -> $value {
-                self.rmw(crate::RmwOrder::AcqRel)
-                    .fetch_saturating_sub(value)
+                self.rmw(crate::RmwOrder::AcqRel).fetch_saturating_sub(value)
             }
         }
 
         impl $view<'_> {
             /// Atomically adds `value` and returns the previous value.
             pub fn fetch_add(self, value: $value) -> $value {
-                crate::common::dispatch_swap(self.order, |success| {
-                    self.atomic.inner.fetch_add(value, success)
-                })
+                crate::common::dispatch_swap(self.order, |success| self.atomic.inner.fetch_add(value, success))
             }
             /// Atomically subtracts `value` and returns the previous value.
             pub fn fetch_sub(self, value: $value) -> $value {
-                crate::common::dispatch_swap(self.order, |success| {
-                    self.atomic.inner.fetch_sub(value, success)
-                })
+                crate::common::dispatch_swap(self.order, |success| self.atomic.inner.fetch_sub(value, success))
             }
             /// Atomically applies bitwise AND and returns the previous value.
             pub fn fetch_and(self, value: $value) -> $value {
-                crate::common::dispatch_swap(self.order, |success| {
-                    self.atomic.inner.fetch_and(value, success)
-                })
+                crate::common::dispatch_swap(self.order, |success| self.atomic.inner.fetch_and(value, success))
             }
             /// Atomically applies bitwise NAND and returns the previous value.
             pub fn fetch_nand(self, value: $value) -> $value {
-                crate::common::dispatch_swap(self.order, |success| {
-                    self.atomic.inner.fetch_nand(value, success)
-                })
+                crate::common::dispatch_swap(self.order, |success| self.atomic.inner.fetch_nand(value, success))
             }
             /// Atomically applies bitwise OR and returns the previous value.
             pub fn fetch_or(self, value: $value) -> $value {
-                crate::common::dispatch_swap(self.order, |success| {
-                    self.atomic.inner.fetch_or(value, success)
-                })
+                crate::common::dispatch_swap(self.order, |success| self.atomic.inner.fetch_or(value, success))
             }
             /// Atomically applies bitwise XOR and returns the previous value.
             pub fn fetch_xor(self, value: $value) -> $value {
-                crate::common::dispatch_swap(self.order, |success| {
-                    self.atomic.inner.fetch_xor(value, success)
-                })
+                crate::common::dispatch_swap(self.order, |success| self.atomic.inner.fetch_xor(value, success))
             }
             /// Atomically flips every bit and returns the previous value.
             pub fn fetch_not(self) -> $value {
@@ -193,15 +185,11 @@ macro_rules! integer_atomic {
             }
             /// Atomically stores the minimum and returns the previous value.
             pub fn fetch_min(self, value: $value) -> $value {
-                crate::common::dispatch_swap(self.order, |success| {
-                    self.atomic.inner.fetch_min(value, success)
-                })
+                crate::common::dispatch_swap(self.order, |success| self.atomic.inner.fetch_min(value, success))
             }
             /// Atomically stores the maximum and returns the previous value.
             pub fn fetch_max(self, value: $value) -> $value {
-                crate::common::dispatch_swap(self.order, |success| {
-                    self.atomic.inner.fetch_max(value, success)
-                })
+                crate::common::dispatch_swap(self.order, |success| self.atomic.inner.fetch_max(value, success))
             }
             /// Adds with wrapping arithmetic and returns the committed value.
             pub fn add_and_get(self, value: $value) -> $value {
@@ -231,15 +219,18 @@ macro_rules! integer_atomic {
             pub fn try_fetch_add(self, value: $value) -> Result<$value, $value> {
                 self.try_fetch_update(|old| old.checked_add(value))
             }
-            /// Subtracts if representable and returns the previous value or rejected value.
+            /// Subtracts if representable and returns the previous value or rejected
+            /// value.
             pub fn try_fetch_sub(self, value: $value) -> Result<$value, $value> {
                 self.try_fetch_update(|old| old.checked_sub(value))
             }
-            /// Increments if representable and returns the previous value or rejected value.
+            /// Increments if representable and returns the previous value or rejected
+            /// value.
             pub fn try_fetch_inc(self) -> Result<$value, $value> {
                 self.try_fetch_add(1)
             }
-            /// Decrements if representable and returns the previous value or rejected value.
+            /// Decrements if representable and returns the previous value or rejected
+            /// value.
             pub fn try_fetch_dec(self) -> Result<$value, $value> {
                 self.try_fetch_sub(1)
             }
@@ -247,15 +238,18 @@ macro_rules! integer_atomic {
             pub fn try_add_and_get(self, value: $value) -> Result<$value, $value> {
                 self.try_update_and_get(|old| old.checked_add(value))
             }
-            /// Subtracts if representable and returns the committed value or rejected value.
+            /// Subtracts if representable and returns the committed value or rejected
+            /// value.
             pub fn try_sub_and_get(self, value: $value) -> Result<$value, $value> {
                 self.try_update_and_get(|old| old.checked_sub(value))
             }
-            /// Increments if representable and returns the committed value or rejected value.
+            /// Increments if representable and returns the committed value or rejected
+            /// value.
             pub fn try_inc_and_get(self) -> Result<$value, $value> {
                 self.try_add_and_get(1)
             }
-            /// Decrements if representable and returns the committed value or rejected value.
+            /// Decrements if representable and returns the committed value or rejected
+            /// value.
             pub fn try_dec_and_get(self) -> Result<$value, $value> {
                 self.try_sub_and_get(1)
             }
@@ -292,24 +286,15 @@ macro_rules! unsigned_bounded_ops {
             }
             /// Decrements when the result is at least `floor`.
             pub fn try_fetch_dec_down_to(&self, floor: $value) -> Result<$value, $value> {
-                self.rmw(crate::RmwOrder::AcqRel)
-                    .try_fetch_dec_down_to(floor)
+                self.rmw(crate::RmwOrder::AcqRel).try_fetch_dec_down_to(floor)
             }
             /// Adds when the checked result is at most `limit`.
-            pub fn try_fetch_add_up_to(
-                &self,
-                delta: $value,
-                limit: $value,
-            ) -> Result<$value, $value> {
+            pub fn try_fetch_add_up_to(&self, delta: $value, limit: $value) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel)
                     .try_fetch_add_up_to(delta, limit)
             }
             /// Subtracts when the checked result is at least `floor`.
-            pub fn try_fetch_sub_down_to(
-                &self,
-                delta: $value,
-                floor: $value,
-            ) -> Result<$value, $value> {
+            pub fn try_fetch_sub_down_to(&self, delta: $value, floor: $value) -> Result<$value, $value> {
                 self.rmw(crate::RmwOrder::AcqRel)
                     .try_fetch_sub_down_to(delta, floor)
             }
@@ -324,19 +309,11 @@ macro_rules! unsigned_bounded_ops {
                 self.try_fetch_sub_down_to(1, floor)
             }
             /// Adds when the checked result is at most `limit`.
-            pub fn try_fetch_add_up_to(
-                self,
-                delta: $value,
-                limit: $value,
-            ) -> Result<$value, $value> {
+            pub fn try_fetch_add_up_to(self, delta: $value, limit: $value) -> Result<$value, $value> {
                 self.try_fetch_update(|old| old.checked_add(delta).filter(|next| *next <= limit))
             }
             /// Subtracts when the checked result is at least `floor`.
-            pub fn try_fetch_sub_down_to(
-                self,
-                delta: $value,
-                floor: $value,
-            ) -> Result<$value, $value> {
+            pub fn try_fetch_sub_down_to(self, delta: $value, floor: $value) -> Result<$value, $value> {
                 self.try_fetch_update(|old| old.checked_sub(delta).filter(|next| *next >= floor))
             }
         }
@@ -352,8 +329,7 @@ macro_rules! signed_bounded_ops {
             }
             /// Decrements when the result is at least `floor`.
             pub fn try_fetch_dec_down_to(&self, floor: $value) -> Result<$value, $value> {
-                self.rmw(crate::RmwOrder::AcqRel)
-                    .try_fetch_dec_down_to(floor)
+                self.rmw(crate::RmwOrder::AcqRel).try_fetch_dec_down_to(floor)
             }
         }
         impl $view<'_> {
@@ -385,7 +361,9 @@ unsigned_bounded_ops!(LoomAtomicUsize, LoomUsizeRmw, usize);
 
 #[cfg(test)]
 mod tests {
-    use crate::{LoomAtomicUsize, Ordering, RmwOrder};
+    use crate::LoomAtomicUsize;
+    use crate::Ordering;
+    use crate::RmwOrder;
 
     #[test]
     fn test_integer_dispatch_forwards_native_and_update_orderings_once() {
@@ -408,12 +386,11 @@ mod tests {
             assert_eq!(native_calls, 1);
 
             let mut update_calls = 0;
-            let returned =
-                crate::common::dispatch_update(order, |actual_success, actual_failure| {
-                    update_calls += 1;
-                    assert_eq!((actual_success, actual_failure), (success, failure));
-                    13
-                });
+            let returned = crate::common::dispatch_update(order, |actual_success, actual_failure| {
+                update_calls += 1;
+                assert_eq!((actual_success, actual_failure), (success, failure));
+                13
+            });
             assert_eq!(returned, 13);
             assert_eq!(update_calls, 1);
         }
@@ -423,10 +400,7 @@ mod tests {
     fn test_integer_update_adapter_returns_committed_value() {
         loom::model(|| {
             let value = LoomAtomicUsize::new(2);
-            assert_eq!(
-                value.rmw(RmwOrder::Acquire).update_and_get(|old| old + 3),
-                5
-            );
+            assert_eq!(value.rmw(RmwOrder::Acquire).update_and_get(|old| old + 3), 5);
             assert_eq!(value.load(), 5);
         });
     }

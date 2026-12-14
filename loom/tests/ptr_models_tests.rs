@@ -6,8 +6,10 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-use qubit_atomic_loom::{LoomAtomicPtr, Ordering};
 use std::ptr;
+
+use qubit_atomic_loom::LoomAtomicPtr;
+use qubit_atomic_loom::Ordering;
 
 #[derive(Debug)]
 struct Pointee {
@@ -35,14 +37,8 @@ fn test_pointer_wrapper_preserves_addresses_and_slot_contracts() {
         assert!(ptr::eq(value.load(), first_ptr));
         assert!(ptr::eq(value.swap(second_ptr), first_ptr));
         assert!(ptr::eq(value.load(), second_ptr));
-        assert_eq!(
-            value.compare_exchange(second_ptr, first_ptr),
-            Ok(second_ptr)
-        );
-        assert_eq!(
-            value.compare_exchange(second_ptr, ptr::null_mut()),
-            Err(first_ptr)
-        );
+        assert_eq!(value.compare_exchange(second_ptr, first_ptr), Ok(second_ptr));
+        assert_eq!(value.compare_exchange(second_ptr, ptr::null_mut()), Err(first_ptr));
         assert_eq!(value.try_fetch_update(|_| None), Err(first_ptr));
         assert_eq!(
             value.try_update_and_get(|current| {

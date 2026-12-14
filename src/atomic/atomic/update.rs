@@ -221,12 +221,10 @@ impl<T: AtomicValue> Atomic<T> {
         let mut current = self.primitive.load_with_ordering(Ordering::Acquire);
         loop {
             let (next, result) = f(current)?;
-            match self.primitive.compare_exchange_with_ordering(
-                current,
-                next,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
+            match self
+                .primitive
+                .compare_exchange_with_ordering(current, next, Ordering::AcqRel, Ordering::Acquire)
+            {
                 Ok(_) => return Ok(result),
                 Err(observed) => current = observed,
             }

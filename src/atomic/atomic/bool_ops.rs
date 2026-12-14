@@ -15,7 +15,8 @@ use super::super::rmw::Rmw;
 use super::super::rmw_order::RmwOrder;
 use super::Atomic;
 
-/// Dispatches one boolean read-modify-write operation with its success ordering.
+/// Dispatches one boolean read-modify-write operation with its success
+/// ordering.
 ///
 /// The operation closure is called exactly once with the underlying standard
 /// boolean atomic and the selected ordering, then its previous value is
@@ -97,13 +98,9 @@ impl Rmw<'_, bool> {
     pub fn fetch_and(self, value: bool) -> bool {
         let (atomic, order) = self.parts();
         let (success, _) = order.pair();
-        dispatch_bool_rmw(
-            atomic.as_std_atomic(),
-            "and",
-            value,
-            success,
-            |inner, ordering| inner.fetch_and(value, ordering),
-        )
+        dispatch_bool_rmw(atomic.as_std_atomic(), "and", value, success, |inner, ordering| {
+            inner.fetch_and(value, ordering)
+        })
     }
 
     /// Atomically ORs the value with `value` and returns the prior value.
@@ -115,13 +112,9 @@ impl Rmw<'_, bool> {
     pub fn fetch_or(self, value: bool) -> bool {
         let (atomic, order) = self.parts();
         let (success, _) = order.pair();
-        dispatch_bool_rmw(
-            atomic.as_std_atomic(),
-            "or",
-            value,
-            success,
-            |inner, ordering| inner.fetch_or(value, ordering),
-        )
+        dispatch_bool_rmw(atomic.as_std_atomic(), "or", value, success, |inner, ordering| {
+            inner.fetch_or(value, ordering)
+        })
     }
 
     /// Atomically XORs the value with `value` and returns the prior value.
@@ -133,13 +126,9 @@ impl Rmw<'_, bool> {
     pub fn fetch_xor(self, value: bool) -> bool {
         let (atomic, order) = self.parts();
         let (success, _) = order.pair();
-        dispatch_bool_rmw(
-            atomic.as_std_atomic(),
-            "xor",
-            value,
-            success,
-            |inner, ordering| inner.fetch_xor(value, ordering),
-        )
+        dispatch_bool_rmw(atomic.as_std_atomic(), "xor", value, success, |inner, ordering| {
+            inner.fetch_xor(value, ordering)
+        })
     }
 
     /// Atomically flips the value and returns the prior value.
@@ -211,7 +200,8 @@ impl Rmw<'_, bool> {
     }
 }
 
-/// Default-order boolean operations forwarded to an AcqRel read-modify-write view.
+/// Default-order boolean operations forwarded to an AcqRel read-modify-write
+/// view.
 impl Atomic<bool> {
     /// Sets the value to `true` and returns the previous value.
     #[inline]

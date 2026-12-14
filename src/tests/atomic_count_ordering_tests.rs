@@ -11,7 +11,8 @@ use std::sync::atomic::Ordering;
 
 use crate::RmwOrder;
 
-// Model the production retry loop with recording closures and the production ordering policy.
+// Model the production retry loop with recording closures and the production
+// ordering policy.
 fn try_update_atomic_count_with_ordering<T, L, C, F>(
     mut load: L,
     mut compare_exchange_weak: C,

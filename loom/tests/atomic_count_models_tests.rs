@@ -52,7 +52,9 @@ fn loom_increment_once(counter: &LoomAtomicUsize) -> usize {
         |current, next, success, failure| {
             assert_eq!(success, Ordering::AcqRel);
             assert_eq!(failure, Ordering::Acquire);
-            counter.as_loom_atomic().compare_exchange_weak(current, next, success, failure)
+            counter
+                .as_loom_atomic()
+                .compare_exchange_weak(current, next, success, failure)
         },
         |current| current.checked_add(1),
     )
@@ -68,7 +70,9 @@ fn loom_decrement_once(counter: &LoomAtomicUsize) -> Option<usize> {
         |current, next, success, failure| {
             assert_eq!(success, Ordering::AcqRel);
             assert_eq!(failure, Ordering::Acquire);
-            counter.as_loom_atomic().compare_exchange_weak(current, next, success, failure)
+            counter
+                .as_loom_atomic()
+                .compare_exchange_weak(current, next, success, failure)
         },
         |current| current.checked_sub(1),
     )
@@ -131,12 +135,10 @@ macro_rules! publication_test {
                         let result = try_update_atomic_count_with_ordering(
                             |ordering| state.counter.as_loom_atomic().load(ordering),
                             |current, next, success, failure| {
-                                state.counter.as_loom_atomic().compare_exchange_weak(
-                                    current,
-                                    next,
-                                    success,
-                                    failure,
-                                )
+                                state
+                                    .counter
+                                    .as_loom_atomic()
+                                    .compare_exchange_weak(current, next, success, failure)
                             },
                             |current| current.checked_sub(1),
                         );

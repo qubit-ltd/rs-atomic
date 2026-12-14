@@ -431,18 +431,12 @@ fn test_boolean_fetch_and_try_update_results() {
     assert!(atomic.load());
 
     let atomic = Atomic::<bool>::new(false);
-    assert_eq!(
-        atomic.try_update_and_get(|current| Some(!current)),
-        Ok(true)
-    );
+    assert_eq!(atomic.try_update_and_get(|current| Some(!current)), Ok(true));
     assert!(atomic.load());
     assert_eq!(atomic.try_update_and_get(|_| None), Err(true));
     assert!(atomic.load());
 
-    assert_eq!(
-        atomic.try_update_and_get(|current| Some(!current)),
-        Ok(false)
-    );
+    assert_eq!(atomic.try_update_and_get(|current| Some(!current)), Ok(false));
     assert!(!atomic.load());
     assert_eq!(atomic.try_update_and_get(|_| None), Err(false));
     assert!(!atomic.load());

@@ -8,8 +8,10 @@
 
 //! Ordered read-modify-write operations for boolean atomics.
 
-use crate::common::{dispatch_compare_exchange, dispatch_swap};
-use crate::{Ordering, RmwOrder};
+use crate::Ordering;
+use crate::RmwOrder;
+use crate::common::dispatch_compare_exchange;
+use crate::common::dispatch_swap;
 
 /// A borrowed boolean atomic view with an explicit read-modify-write ordering.
 ///
@@ -34,7 +36,8 @@ pub struct LoomBoolRmw<'a> {
     pub(super) order: RmwOrder,
 }
 
-/// Dispatches one boolean read-modify-write operation with the view's success ordering.
+/// Dispatches one boolean read-modify-write operation with the view's success
+/// ordering.
 ///
 /// # Parameters
 ///
@@ -55,7 +58,8 @@ fn dispatch_bool_rmw(
     call(operation, value, order.pair().0)
 }
 
-/// Dispatches one conditional update with the view's compare-exchange order pair.
+/// Dispatches one conditional update with the view's compare-exchange order
+/// pair.
 ///
 /// # Parameters
 ///
@@ -73,9 +77,7 @@ fn dispatch_bool_cas(
     new: bool,
     call: impl FnOnce(bool, bool, Ordering, Ordering) -> Result<(), bool>,
 ) -> Result<(), bool> {
-    dispatch_compare_exchange(order, |success, failure| {
-        call(expected, new, success, failure)
-    })
+    dispatch_compare_exchange(order, |success, failure| call(expected, new, success, failure))
 }
 
 impl LoomBoolRmw<'_> {
@@ -96,13 +98,12 @@ impl LoomBoolRmw<'_> {
     /// * `new` - Value to store when the comparison succeeds.
     pub fn compare_exchange(self, expected: bool, new: bool) -> Result<bool, bool> {
         dispatch_compare_exchange(self.order, |success, failure| {
-            self.atomic
-                .inner
-                .compare_exchange(expected, new, success, failure)
+            self.atomic.inner.compare_exchange(expected, new, success, failure)
         })
     }
 
-    /// Atomically performs a weak compare-exchange using this view's ordering pair.
+    /// Atomically performs a weak compare-exchange using this view's ordering
+    /// pair.
     ///
     /// # Parameters
     ///
@@ -110,13 +111,12 @@ impl LoomBoolRmw<'_> {
     /// * `new` - Value to store when the comparison succeeds.
     pub fn compare_exchange_weak(self, expected: bool, new: bool) -> Result<bool, bool> {
         dispatch_compare_exchange(self.order, |success, failure| {
-            self.atomic
-                .inner
-                .compare_exchange_weak(expected, new, success, failure)
+            self.atomic.inner.compare_exchange_weak(expected, new, success, failure)
         })
     }
 
-    /// Atomically ANDs using this view's success ordering and returns the old value.
+    /// Atomically ANDs using this view's success ordering and returns the old
+    /// value.
     ///
     /// # Parameters
     ///
@@ -127,7 +127,8 @@ impl LoomBoolRmw<'_> {
         })
     }
 
-    /// Atomically NANDs using this view's success ordering and returns the old value.
+    /// Atomically NANDs using this view's success ordering and returns the old
+    /// value.
     ///
     /// # Parameters
     ///
@@ -138,7 +139,8 @@ impl LoomBoolRmw<'_> {
         })
     }
 
-    /// Atomically ORs using this view's success ordering and returns the old value.
+    /// Atomically ORs using this view's success ordering and returns the old
+    /// value.
     ///
     /// # Parameters
     ///
@@ -149,7 +151,8 @@ impl LoomBoolRmw<'_> {
         })
     }
 
-    /// Atomically XORs using this view's success ordering and returns the old value.
+    /// Atomically XORs using this view's success ordering and returns the old
+    /// value.
     ///
     /// # Parameters
     ///
@@ -233,7 +236,8 @@ impl LoomBoolRmw<'_> {
         self.atomic.inner.fetch_update(success, failure, f)
     }
 
-    /// Attempts an update and returns the committed value or rejected observation.
+    /// Attempts an update and returns the committed value or rejected
+    /// observation.
     ///
     /// # Parameters
     ///
@@ -255,7 +259,8 @@ impl LoomBoolRmw<'_> {
     ///
     /// # Parameters
     ///
-    /// * `f` - Function returning a replacement and result, or an error to reject it.
+    /// * `f` - Function returning a replacement and result, or an error to
+    ///   reject it.
     pub fn try_update_with<R, E, F>(self, mut f: F) -> Result<R, E>
     where
         F: FnMut(bool) -> Result<(bool, R), E>,
@@ -281,8 +286,10 @@ impl LoomBoolRmw<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dispatch_bool_cas, dispatch_bool_rmw};
-    use crate::{Ordering, RmwOrder};
+    use super::dispatch_bool_cas;
+    use super::dispatch_bool_rmw;
+    use crate::Ordering;
+    use crate::RmwOrder;
 
     #[derive(Debug, PartialEq, Eq)]
     enum Call {
@@ -334,15 +341,10 @@ mod tests {
             );
 
             calls.clear();
-            let result = dispatch_bool_cas(
-                order,
-                true,
-                true,
-                |expected, new, actual_success, actual_failure| {
-                    calls.push(Call::Cas(expected, new, actual_success, actual_failure));
-                    Ok(())
-                },
-            );
+            let result = dispatch_bool_cas(order, true, true, |expected, new, actual_success, actual_failure| {
+                calls.push(Call::Cas(expected, new, actual_success, actual_failure));
+                Ok(())
+            });
             assert_eq!(result, Ok(()));
             assert_eq!(
                 calls,
@@ -351,15 +353,10 @@ mod tests {
             );
 
             calls.clear();
-            let result = dispatch_bool_cas(
-                order,
-                true,
-                false,
-                |expected, new, actual_success, actual_failure| {
-                    calls.push(Call::Cas(expected, new, actual_success, actual_failure));
-                    Err(false)
-                },
-            );
+            let result = dispatch_bool_cas(order, true, false, |expected, new, actual_success, actual_failure| {
+                calls.push(Call::Cas(expected, new, actual_success, actual_failure));
+                Err(false)
+            });
             assert_eq!(result, Err(false));
             assert_eq!(calls, [Call::Cas(true, false, success, failure)]);
         }

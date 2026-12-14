@@ -617,9 +617,7 @@ fn test_strong_cas_update_rejects_immediately_without_writing() {
 fn test_strong_cas_update_panic_does_not_commit_candidate() {
     let atomic = Atomic::<u64>::new(7);
     let panic = std::panic::catch_unwind(|| {
-        let _ = atomic.try_update_with_strong_cas(|_| -> Result<(u64, ()), ()> {
-            panic!("callback panic")
-        });
+        let _ = atomic.try_update_with_strong_cas(|_| -> Result<(u64, ()), ()> { panic!("callback panic") });
     });
 
     assert!(panic.is_err());

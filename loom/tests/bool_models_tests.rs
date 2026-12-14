@@ -8,7 +8,8 @@
 
 use loom::sync::Arc;
 use loom::thread;
-use qubit_atomic_loom::{LoomAtomicBool, RmwOrder};
+use qubit_atomic_loom::LoomAtomicBool;
+use qubit_atomic_loom::RmwOrder;
 
 #[test]
 fn test_release_or_and_clear_claim_notification_once() {
@@ -64,10 +65,7 @@ fn test_acquire_load_observes_release_or_payload() {
         let consumer_payload = Arc::clone(&payload);
         let consumer = thread::spawn(move || {
             if consumer_flag.load() {
-                assert_eq!(
-                    consumer_payload.load(loom::sync::atomic::Ordering::Relaxed),
-                    1
-                );
+                assert_eq!(consumer_payload.load(loom::sync::atomic::Ordering::Relaxed), 1);
             }
         });
 
@@ -91,10 +89,7 @@ fn test_acqrel_clear_observes_release_or_payload() {
         let consumer_payload = Arc::clone(&payload);
         let consumer = thread::spawn(move || {
             if consumer_flag.fetch_clear() {
-                assert_eq!(
-                    consumer_payload.load(loom::sync::atomic::Ordering::Relaxed),
-                    1
-                );
+                assert_eq!(consumer_payload.load(loom::sync::atomic::Ordering::Relaxed), 1);
             }
         });
 

@@ -9,10 +9,10 @@
 //! Ordered pointer read-modify-write operations.
 
 use super::LoomAtomicPtr;
-use crate::{
-    RmwOrder,
-    common::{dispatch_compare_exchange, dispatch_swap, dispatch_update},
-};
+use crate::RmwOrder;
+use crate::common::dispatch_compare_exchange;
+use crate::common::dispatch_swap;
+use crate::common::dispatch_update;
 
 /// A borrowed pointer atomic view that carries one RMW ordering policy.
 ///
@@ -53,7 +53,8 @@ impl<T> LoomPtrRmw<'_, T> {
         dispatch_swap(self.order, |success| self.atomic.inner.swap(value, success))
     }
 
-    /// Performs a strong compare-exchange using this view's success/failure pair.
+    /// Performs a strong compare-exchange using this view's success/failure
+    /// pair.
     ///
     /// # Parameters
     /// - `old`: expected address.
@@ -63,9 +64,7 @@ impl<T> LoomPtrRmw<'_, T> {
     /// `Ok(old)` after replacement or `Err(observed)` when the address differs.
     pub fn compare_exchange(self, old: *mut T, new: *mut T) -> Result<*mut T, *mut T> {
         dispatch_compare_exchange(self.order, |success, failure| {
-            self.atomic
-                .inner
-                .compare_exchange(old, new, success, failure)
+            self.atomic.inner.compare_exchange(old, new, success, failure)
         })
     }
 
@@ -76,19 +75,19 @@ impl<T> LoomPtrRmw<'_, T> {
     /// - `new`: replacement address when the expected address matches.
     ///
     /// # Returns
-    /// `Ok(old)` after replacement or `Err(observed)` on mismatch or spurious failure.
+    /// `Ok(old)` after replacement or `Err(observed)` on mismatch or spurious
+    /// failure.
     pub fn compare_exchange_weak(self, old: *mut T, new: *mut T) -> Result<*mut T, *mut T> {
         dispatch_compare_exchange(self.order, |success, failure| {
-            self.atomic
-                .inner
-                .compare_exchange_weak(old, new, success, failure)
+            self.atomic.inner.compare_exchange_weak(old, new, success, failure)
         })
     }
 
     /// Applies a total update and returns the old address.
     ///
     /// # Parameters
-    /// - `f`: callback producing a new address; contention may call it repeatedly.
+    /// - `f`: callback producing a new address; contention may call it
+    ///   repeatedly.
     ///
     /// # Returns
     /// The address observed before the successful update.
@@ -100,7 +99,8 @@ impl<T> LoomPtrRmw<'_, T> {
     /// Applies a total update and returns its committed address.
     ///
     /// # Parameters
-    /// - `f`: callback producing a new address; contention may call it repeatedly.
+    /// - `f`: callback producing a new address; contention may call it
+    ///   repeatedly.
     ///
     /// # Returns
     /// The address committed by the successful update.
@@ -112,14 +112,12 @@ impl<T> LoomPtrRmw<'_, T> {
     /// Attempts an update using this view's ordering pair.
     ///
     /// # Parameters
-    /// - `f`: callback proposing a new address, or rejecting the current address with `None`.
+    /// - `f`: callback proposing a new address, or rejecting the current
+    ///   address with `None`.
     ///
     /// # Returns
     /// `Ok(old)` after commit or `Err(observed)` after rejection.
-    pub fn try_fetch_update(
-        self,
-        f: impl FnMut(*mut T) -> Option<*mut T>,
-    ) -> Result<*mut T, *mut T> {
+    pub fn try_fetch_update(self, f: impl FnMut(*mut T) -> Option<*mut T>) -> Result<*mut T, *mut T> {
         dispatch_update(self.order, |success, failure| {
             self.atomic.inner.fetch_update(success, failure, f)
         })
@@ -128,14 +126,12 @@ impl<T> LoomPtrRmw<'_, T> {
     /// Attempts an update and returns its committed address.
     ///
     /// # Parameters
-    /// - `f`: callback proposing a new address, or rejecting the current address with `None`.
+    /// - `f`: callback proposing a new address, or rejecting the current
+    ///   address with `None`.
     ///
     /// # Returns
     /// `Ok(new)` after commit or `Err(observed)` after rejection.
-    pub fn try_update_and_get(
-        self,
-        mut f: impl FnMut(*mut T) -> Option<*mut T>,
-    ) -> Result<*mut T, *mut T> {
+    pub fn try_update_and_get(self, mut f: impl FnMut(*mut T) -> Option<*mut T>) -> Result<*mut T, *mut T> {
         self.try_update_with(|old| match f(old) {
             Some(next) => Ok((next, next)),
             None => Err(old),
@@ -150,7 +146,8 @@ impl<T> LoomPtrRmw<'_, T> {
     /// - `F`: callback type.
     ///
     /// # Parameters
-    /// - `f`: callback returning a proposed address and result, or a rejection; contention may invoke it repeatedly.
+    /// - `f`: callback returning a proposed address and result, or a rejection;
+    ///   contention may invoke it repeatedly.
     ///
     /// # Returns
     /// The result from the final successful proposal or final rejection.
