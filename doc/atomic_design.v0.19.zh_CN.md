@@ -1,6 +1,6 @@
 # Qubit Atomic 0.19 设计记录
 
-本文记录 `qubit-atomic 0.19.x` 的设计背景，属于历史设计材料，不是当前 API 参考。当前签名、行为和迁移方式以[中文使用手册](user_guide.zh_CN.md)及 rustdoc 为准；部分早期提案措辞可能与最终实现不同。本文基于工作区 0.18.1 和[更早的历史设计](atomic_design.v2.0.zh_CN.md)。
+本文记录 `qubit-atomic 0.19.x` 的设计背景，属于历史设计材料，不是当前 API 参考。当前签名、行为和迁移方式以[中文使用手册](user_guide.zh_CN.md)及 rustdoc 为准；部分早期提案措辞可能与最终实现不同。本文基于工作区 0.18.1 和[更早的历史设计](atomic_design.v0.19-design-notes.zh_CN.md)。
 
 ## 1. 评审摘要
 
