@@ -582,7 +582,7 @@ qubit-atomic-loom = { path = "../rs-atomic/loom" }
 可运行模型必须在 `loom::model` 内创建所有 Loom 原子。模型闭包可能在多种调度下反复
 执行，因此其中应放模型初始化和断言，不应放外部副作用。
 
-```rust
+```text
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
 fn main() {
