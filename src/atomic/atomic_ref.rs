@@ -165,15 +165,12 @@ impl<T> AtomicRef<T> {
     /// leaves its attempt uncommitted. When a comparison fails, the candidate
     /// is dropped and the newly observed snapshot becomes the next attempt's
     /// input; a destructor panic while dropping the candidate or releasing the
-    /// prior observation stops retries. If the callback returns a candidate
-    /// normally but a captured-by-value destructor panics during cleanup after
-    /// the CAS succeeds, the candidate remains published and the panic does
-    /// not roll back the commit. A later write, including a same-thread store
-    /// from that destructor, may change the current snapshot before it is
-    /// observed. On success,
-    /// the replaced snapshot is returned, so it remains owned across return
-    /// while the local observation is released. Any destructor panic after
-    /// publication leaves the commit in place.
+    /// prior observation stops retries.
+    /// If a captured value's destructor panics after the CAS succeeds, the
+    /// panic does not roll back that commit. A subsequent write, including a
+    /// same-thread `store` from that destructor, may replace the current
+    /// snapshot before a reader observes it. On success, the returned Arc keeps
+    /// the replaced snapshot alive while the local observation is released.
     ///
     /// # Type Parameters
     ///
