@@ -23,21 +23,21 @@ qubit-atomic-loom = { path = "../rs-atomic/loom", version = "^0.0" }
 ```rust
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
-fn main() {
+#[test]
+fn model_release_or_and_clear_example() {
     loom::model(|| {
-        let flag = LoomAtomicBool::new(false);
+        let ready = LoomAtomicBool::new(false);
         let count = LoomAtomicUsize::new(0);
-
-        assert_eq!(count.fetch_add(1), 0); // 旧值
+        assert_eq!(count.fetch_add(1), 0);
         assert_eq!(count.load(), 1);
-        assert!(!flag.rmw(RmwOrder::Release).fetch_or(true));
-        assert!(flag.fetch_clear()); // 默认 AcqRel，返回旧值
-        assert!(!flag.load());
+        assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
+        assert!(ready.fetch_clear());
+        assert!(!ready.load());
     });
 }
 ```
 
-在仓库根目录运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom` 可检查模型包自身。下游模型则使用调用方测试目标的常规 Cargo 命令。模型闭包可能重复执行，因此不要在其中放置 I/O、日志或其他不可重复的外部副作用。
+在仓库根目录运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests model_release_or_and_clear_example -- --exact` 可执行具名示例；运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom` 可检查模型包完整测试。下游模型则使用调用方测试目标的常规 Cargo 命令。模型闭包可能重复执行，因此不要在其中放置 I/O、日志或其他不可重复的外部副作用。
 
 ## 类型和共用操作
 
@@ -81,7 +81,7 @@ where
 
 包装层的范围受 Loom 原生原子类型限制。模型 API 没有 128 位整数、浮点数、`AtomicCount`、`AtomicSignedCount` 或 `AtomicRef` 对应类型。依赖生产布局或静态构造的 API（如 `const_new` 和 `as_std_atomic`）也不提供。模型原子必须在活动模型中运行期创建；生产静态值仍由 `qubit-atomic` 支持。
 
-Loom 0.7.3 的弱比较交换会委托给强比较交换，因此此后端不会探索弱 CAS 的虚假失败。SeqCst 原子操作遵循 Loom 的建模语义及其限制；模型结果不能视为对 Loom 模型之外行为的证明。模型只能验证其线程、状态和断言所表达的性质。
+Loom 0.7.3 的弱比较交换会委托给强比较交换，因此此后端不会探索弱 CAS 的虚假失败。生产环境的弱比较交换遵循所选原子后端的语义，可能虚假失败；该行为不在此模型范围内。SeqCst 原子操作遵循 Loom 的建模语义及其限制；模型结果不能视为对 Loom 模型之外行为的证明。模型只能验证其线程、状态和断言所表达的性质。
 
 ## 打包边界
 

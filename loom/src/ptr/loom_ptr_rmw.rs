@@ -75,8 +75,9 @@ impl<T> LoomPtrRmw<'_, T> {
     /// - `new`: replacement address when the expected address matches.
     ///
     /// # Returns
-    /// `Ok(old)` after replacement or `Err(observed)` on mismatch or spurious
-    /// failure.
+    /// `Ok(old)` after replacement or `Err(observed)` on mismatch. This Loom
+    /// implementation forwards to strong compare-exchange and does not model
+    /// production weak-CAS spurious failure.
     pub fn compare_exchange_weak(self, old: *mut T, new: *mut T) -> Result<*mut T, *mut T> {
         dispatch_compare_exchange(self.order, |success, failure| {
             self.atomic.inner.compare_exchange_weak(old, new, success, failure)

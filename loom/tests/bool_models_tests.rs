@@ -9,6 +9,7 @@
 use loom::sync::Arc;
 use loom::thread;
 use qubit_atomic_loom::LoomAtomicBool;
+use qubit_atomic_loom::LoomAtomicUsize;
 use qubit_atomic_loom::RmwOrder;
 
 #[test]
@@ -124,5 +125,18 @@ fn test_nand_returns_old_value_and_stores_complement_of_conjunction() {
                 assert_eq!(flag.load(), !(old & value));
             }
         }
+    });
+}
+
+#[test]
+fn model_release_or_and_clear_example() {
+    loom::model(|| {
+        let ready = LoomAtomicBool::new(false);
+        let count = LoomAtomicUsize::new(0);
+        assert_eq!(count.fetch_add(1), 0);
+        assert_eq!(count.load(), 1);
+        assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
+        assert!(ready.fetch_clear());
+        assert!(!ready.load());
     });
 }

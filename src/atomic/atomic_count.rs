@@ -18,10 +18,13 @@ use super::rmw_order::RmwOrder;
 ///
 /// Updates use AcqRel ordering by default. A checked update may retry after any
 /// weak compare-exchange failure, including a spurious failure; contention can
-/// also cause retries. Each successful call returns its own
-/// committed value. Rejected checked operations return the observation that
-/// caused rejection and do not write. This counter has no reset or arbitrary
-/// update operation, so its non-negative state cannot be bypassed through this
+/// also cause retries. Each successful call returns its own committed value.
+/// Rejected checked operations return the value observed by the rejecting
+/// attempt and do not write. A concurrent update may change the current value
+/// before the error is returned; for example, an underflow rejected after
+/// observing zero still reports zero if another thread increments immediately
+/// afterward. This counter has no reset or arbitrary update operation, so its
+/// non-negative state cannot be bypassed through this
 /// API.
 ///
 /// # Examples

@@ -211,7 +211,7 @@ assert_eq!(balance.try_sub(-2), Ok(5));
 assert_eq!(AtomicSignedCount::new(isize::MIN).try_dec(), Err(isize::MIN));
 ```
 
-`Err(观察值)` 或边界 panic 表示本次调用没有完成写入。值可能已被其他调用改变。若归还需要在析构中发生，应显式处理检查式方法的错误，避免清理路径因下溢而 panic。
+`Err(观察值)` 或边界 panic 表示本次调用没有完成写入。返回的错误或 panic 报告的是本次尝试观察到的值，而不是之后的当前值：例如，某次递减在观察到零时被拒绝，即使另一线程随后递增，仍会报告 `0`。其他调用仍可能改变当前值。若归还需要在析构中发生，应显式处理检查式方法的错误，避免清理路径因下溢而 panic。
 
 ## 用标志领取一次性操作
 
@@ -398,7 +398,7 @@ fn main() {
 
 示例中的发布完成后，接下来的读取拿到新版配置。此前取得的 guard 在持有期间仍能访问原快照。运行 `cargo run --example reference` 可验证发布和冲突场景。`compare_exchange` 比较 `Arc` 的分配身份，`as_arc()` 借出 guard 已观察的引用。遇到冲突，应用可用 `Err` 返回的快照重算改动，或报告版本冲突。如果中间换走又装回同一个 `Arc`，身份比较仍可能成功。若需要检测中间的替换，每次发布使用新的快照分配或加入版本协议。
 
-`store` 直接发布，`swap` 还把旧快照交给调用方。旧快照会存活到其最后一个所有者释放为止。若载荷的析构可能 panic，要注意替换后的旧值可能在提交后才析构，失败候选也可能在返回冲突结果前析构。遇到 panic 时不能据此推断发布已回滚。
+`store` 直接发布，`swap` 还把旧快照交给调用方。旧快照会存活到其最后一个所有者释放为止。若载荷的析构可能 panic，要注意替换后的旧值可能在提交后才析构，失败候选也可能在返回冲突结果前析构。提交后的 panic 不会回滚已完成的发布；其他写入（包括捕获对象析构时执行的写入）仍可能改变当前快照。
 
 ### 选择引用发布和更新方法
 
@@ -471,6 +471,12 @@ assert_eq!(metric.try_update_and_get(|current| {
 }), Err(3.0));
 ```
 
+## 从旧版原子 API 迁移
+
+`AtomicRef::new(current.load())` 会把读出的值作为新容器的初始快照；它创建的是独立容器。若多个持有者要观察同一容器后续发布的版本，应将 `AtomicRef` 放入 `Arc`，并通过 `Arc::clone` 克隆外层 `Arc`。克隆已加载的载荷不会共享容器。
+
+标量原子可通过 `as_std_atomic()` 借用同一份标准整数或布尔原子存储；浮点原子可通过 `as_std_bits()` 借用其底层整数存储。直接访问与包装层访问必须遵循同一内存序协议。这些访问器并非所有后端都提供；128 位值仅在目标和后端支持时可用，且不提供这些标准库访问器。具体 128 位访问器及其边界以目标平台 API 为准。
+
 ## 静态初始化和平台相关用法
 
 `atomic::primitive` 中的类型名是 `Atomic<T>` 的别名。运行时用 `new`，在 `static` 中使用具体类型的 `const_new`。以下指标采用饱和加法，达到上限后读数停在上限。
@@ -512,7 +518,7 @@ assert_eq!(f32::from_bits(bits), 1.25);
 
 先区分观察值、业务错误和 panic。比较交换返回 `Err(observed)` 时，可用该观察值重新计算；弱 CAS 还允许虚假失败。有界更新或数值检查返回 `Err(observed)` 时，先核对观察值、增量和阈值，单纯重试相同参数可能继续失败。使用 `try_update_with` 时，应用定义错误类型，可一并返回拒绝原因和观察数据，例如发号器的 `Unavailable { next }`。
 
-如果调用 panic，检查是计数越界、回调函数体失败，还是按值捕获对象、引用载荷或临时结果析构失败。计数越界及提交前的回调函数体 panic 表示该轮尝试未提交。若按值捕获对象在回调正常返回后析构并 panic，候选可能已经提交；存储仍保留候选值，不能仅凭 panic 判断写入是否生效。引用 CAS 失败后，候选快照或先前观察值的析构 panic 会中止重试。成功发布后，释放旧快照也可能在返回前 panic，此时提交已经生效。需要重试外部业务操作时，应基于业务的幂等或恢复协议判断，原子操作的结果只覆盖其单个容器。
+如果调用 panic，检查是计数越界、回调函数体失败，还是按值捕获对象、引用载荷或临时结果析构失败。计数越界及提交前的回调函数体 panic 表示该轮尝试未提交。若按值捕获对象在回调正常返回后析构并 panic，候选可能已经提交；后续 panic 不会回滚该提交，其他写入（包括捕获对象析构时执行的写入）仍可能改变当前值。引用 CAS 失败后，候选快照或先前观察值的析构 panic 会中止重试。成功发布后，释放旧快照也可能在返回前 panic，此时提交已经生效。需要重试外部业务操作时，应基于业务的幂等或恢复协议判断，原子操作的结果只覆盖其单个容器。
 
 ## 适用范围与性能
 
@@ -547,7 +553,7 @@ assert_eq!(f32::from_bits(bits), 1.25);
 use qubit_atomic::{Atomic, RmwOrder};
 
 let ready = Atomic::new(false);
-assert!(!ready.rmw(RmwOrder::AcqRel).fetch_or(true));
+assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
 assert!(ready.fetch_clear()); // 默认 AcqRel
 assert!(!ready.load());       // 默认 Acquire
 ```
@@ -587,22 +593,21 @@ qubit-atomic-loom = { path = "../rs-atomic/loom" }
 ```text
 use qubit_atomic_loom::{LoomAtomicBool, LoomAtomicUsize, RmwOrder};
 
-fn main() {
+#[test]
+fn model_release_or_and_clear_example() {
     loom::model(|| {
-        let flag = LoomAtomicBool::new(false);
+        let ready = LoomAtomicBool::new(false);
         let count = LoomAtomicUsize::new(0);
         assert_eq!(count.fetch_add(1), 0);
         assert_eq!(count.load(), 1);
-        let mask = true;
-        assert!(!flag.rmw(RmwOrder::AcqRel).fetch_and(mask)); // 返回旧值；执行同值读改写
-        assert!(!flag.fetch_set()); // 旧值为 false
-        assert!(flag.fetch_clear());
-        assert!(!flag.load());
+        assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
+        assert!(ready.fetch_clear());
+        assert!(!ready.load());
     });
 }
 ```
 
-在仓库中验证模型包可运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom`。
+运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests model_release_or_and_clear_example -- --exact` 可执行该具名示例，预期运行一个测试。
 该包可从仓库的 [`loom/` 目录](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)
 获取，不会打入生产 crate 归档。它声明了 `publish = false`，因此不是 crates.io
 依赖。生产调用方从 crates.io 引入 `qubit-atomic`。Loom 应只放在开发依赖中；生产
