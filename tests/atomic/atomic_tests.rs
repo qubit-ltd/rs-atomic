@@ -579,6 +579,54 @@ fn test_update_with_panic_does_not_commit_candidate() {
 }
 
 #[test]
+fn test_strong_cas_update_recomputes_after_conflict_and_returns_committed_output() {
+    let atomic = Atomic::<u64>::new(7);
+    let calls = Cell::new(0);
+    let mut conflict = false;
+
+    let result = atomic.try_update_with_strong_cas(|value| {
+        calls.set(calls.get() + 1);
+        if !conflict {
+            conflict = true;
+            atomic.store(20);
+        }
+        Ok::<_, ()>((value + 1, value * 10))
+    });
+
+    assert_eq!(calls.get(), 2);
+    assert_eq!(result, Ok(200));
+    assert_eq!(atomic.load(), 21);
+}
+
+#[test]
+fn test_strong_cas_update_rejects_immediately_without_writing() {
+    let atomic = Atomic::<u64>::new(7);
+    let calls = Cell::new(0);
+
+    let result = atomic.try_update_with_strong_cas(|value| {
+        calls.set(calls.get() + 1);
+        Err::<(u64, ()), _>(format!("rejected {value}"))
+    });
+
+    assert_eq!(calls.get(), 1);
+    assert_eq!(result, Err("rejected 7".to_owned()));
+    assert_eq!(atomic.load(), 7);
+}
+
+#[test]
+fn test_strong_cas_update_panic_does_not_commit_candidate() {
+    let atomic = Atomic::<u64>::new(7);
+    let panic = std::panic::catch_unwind(|| {
+        let _ = atomic.try_update_with_strong_cas(|_| -> Result<(u64, ()), ()> {
+            panic!("callback panic")
+        });
+    });
+
+    assert!(panic.is_err());
+    assert_eq!(atomic.load(), 7);
+}
+
+#[test]
 fn test_update_with_preserves_committed_float_bits() {
     let atomic = Atomic::<f64>::new(1.0);
     let candidate = f64::from_bits(0x7ff8_0000_0000_0042);

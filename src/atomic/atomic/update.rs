@@ -122,6 +122,10 @@ impl<T: AtomicValue> Atomic<T> {
     /// the committing CAS; rejection linearizes at the read supplying its
     /// input. This method uses AcqRel ordering for successful updates and
     /// Acquire ordering for reads and failed CASes.
+    /// This method follows the backend's existing weak-CAS update path, so a
+    /// spurious failure may cause `f` to run again. Call
+    /// [`Atomic::try_update_with_strong_cas`] when the closure should be
+    /// retried only after a value mismatch.
     ///
     /// # Type Parameters
     ///
@@ -171,6 +175,62 @@ impl<T: AtomicValue> Atomic<T> {
                 }
             });
         last.expect("conditional update invokes the callback before returning")
+    }
+
+    /// Computes and conditionally commits a candidate using strong
+    /// compare-exchange, returning the result associated with the committed
+    /// attempt.
+    ///
+    /// The closure receives the current value. `Ok((next, result))` proposes
+    /// a candidate and result; `Err(error)` rejects the update immediately.
+    /// A failed strong compare-exchange means the value changed, so the
+    /// closure is retried with the observation returned by that operation.
+    /// The closure has no retry limit or fairness guarantee. Even when
+    /// `next == current`, a compare-exchange is performed. The initial load
+    /// uses Acquire ordering; compare-exchange uses AcqRel on success and
+    /// Acquire on failure.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `R` - The result derived from the attempt whose candidate commits.
+    /// * `E` - The business error returned when an attempt rejects.
+    /// * `F` - An `FnMut(T) -> Result<(T, R), E>` update closure.
+    ///
+    /// # Parameters
+    ///
+    /// * `f` - Returns a candidate and result, or an error to reject without
+    ///   attempting a write.
+    ///
+    /// # Returns
+    ///
+    /// Returns the result associated with the successful compare-exchange,
+    /// or the error from the first rejecting attempt.
+    ///
+    /// # Errors
+    ///
+    /// Returns the closure's error immediately. That attempt performs no
+    /// compare-exchange or write.
+    ///
+    /// # Panics
+    ///
+    /// Propagates a panic from `f`; that attempt's candidate is not committed.
+    pub fn try_update_with_strong_cas<R, E, F>(&self, mut f: F) -> Result<R, E>
+    where
+        F: FnMut(T) -> Result<(T, R), E>,
+    {
+        let mut current = self.primitive.load_with_ordering(Ordering::Acquire);
+        loop {
+            let (next, result) = f(current)?;
+            match self.primitive.compare_exchange_with_ordering(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Ok(result),
+                Err(observed) => current = observed,
+            }
+        }
     }
 }
 
