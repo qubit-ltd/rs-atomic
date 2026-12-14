@@ -249,7 +249,7 @@ assert_eq!(refresh.set_if_true(false), Err(false));
 assert_eq!(refresh.set_if_false(true), Ok(()));
 ```
 
-To select an explicit ordering on a boolean, use `rmw(order).swap(new)` or `rmw(order).compare_exchange(expected, new)`. For a logical operation with explicit ordering, use an expression such as `rmw(order).fetch_update(|old| old & mask)` and follow the rules for retryable closures.
+To select an explicit ordering for a boolean logical operation, call it through `rmw(order)`, for example `flag.rmw(RmwOrder::AcqRel).fetch_and(mask)`. These methods return the old value and still perform an RMW when the value stays the same, preserving the selected ordering.
 
 ### Interpret compare-exchange results
 
@@ -308,7 +308,7 @@ assert_eq!(batch_size.try_update_and_get(|n| (n > 0).then_some(0)), Ok(0));
 assert_eq!(batch_size.try_fetch_update(|n| (n > 0).then_some(1)), Err(0));
 ```
 
-Contention can invalidate a candidate and cause another closure call. A panic in the closure leaves that attempt uncommitted. Writes already made by other calls or by the closure itself remain in effect. A same-value candidate can commit, a closure rejection ends the call, and a CAS failure can retry with a new observation.
+Contention can invalidate a candidate and cause another closure call. A panic in the callback body leaves that attempt uncommitted. A captured-by-value destructor can instead panic after the callback returns normally and its candidate commits; storage then retains the candidate, and the caller cannot infer from the panic whether the write took effect. Writes already made by other calls or by the callback itself remain in effect. A same-value candidate can commit, a rejection ends the call, and a CAS failure can retry with a new observation.
 
 ### Choose an ordering for the protocol
 
@@ -512,7 +512,7 @@ assert_eq!(f32::from_bits(bits), 1.25);
 
 Distinguish a returned observation, an application error, and a panic. For `Err(observed)` from compare-exchange, recompute from that observation when appropriate. A weak exchange can also fail spuriously. For a checked or bounded update, inspect the observed value, delta, and threshold before retrying. Repeating the same parameters can yield the same rejection. With `try_update_with`, define an application error that carries the reason and any useful observation, such as the allocator's `Unavailable { next }`.
 
-For a panic, check whether it came from a counter arithmetic error, the update closure, or destruction of a reference payload or temporary result. A bounds panic or a panic inside the closure leaves the corresponding attempt uncommitted. After a failed reference CAS, dropping its candidate or previous observation can panic and stop retries. After successful publication, dropping the replaced snapshot can panic before return even though the commit took effect. Use application-level idempotency or recovery rules to decide whether external work is safe to retry. An atomic result covers one container.
+For a panic, check whether it came from counter arithmetic, the callback body, or destruction of a captured value, reference payload, or temporary result. A bounds panic or a panic inside the callback body before commit leaves that attempt uncommitted. If a by-value callback capture panics during destruction after the callback returned normally, the candidate may already be committed; storage retains it, and the panic alone cannot establish whether the write took effect. After a failed reference CAS, dropping its candidate or previous observation can panic and stop retries. After successful publication, dropping the replaced snapshot can panic before return even though the commit took effect. Use application-level idempotency or recovery rules to decide whether external work is safe to retry. An atomic result covers one container.
 
 ## Limits and performance
 
@@ -549,13 +549,13 @@ when they must change together.
 use qubit_atomic::{Atomic, RmwOrder};
 
 let ready = Atomic::new(false);
-assert!(!ready.rmw(RmwOrder::Release).fetch_or(true));
+assert!(!ready.rmw(RmwOrder::AcqRel).fetch_or(true));
 assert!(ready.fetch_clear()); // default AcqRel
 assert!(!ready.load());       // default Acquire
 ```
 
-`fetch_and`, `fetch_or`, `fetch_xor`, `fetch_not`, `fetch_set`, and
-`fetch_clear` return the value before the operation. `set_if_false(new)` and
+The ordered `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_not`, `fetch_set`, and
+`fetch_clear` operations return the value before the operation. `set_if_false(new)` and
 `set_if_true(new)` perform one strong compare-exchange: success is `Ok(())`,
 while failure is `Err(observed)`. Even when the new value equals the current
 value, the requested RMW or compare-exchange still occurs, preserving its
@@ -601,7 +601,9 @@ fn main() {
         let count = LoomAtomicUsize::new(0);
         assert_eq!(count.fetch_add(1), 0);
         assert_eq!(count.load(), 1);
-        assert!(!flag.rmw(RmwOrder::Release).fetch_or(true));
+        let mask = true;
+        assert!(!flag.rmw(RmwOrder::AcqRel).fetch_and(mask)); // old value; same-value RMW
+        assert!(!flag.fetch_set()); // old value is false
         assert!(flag.fetch_clear());
         assert!(!flag.load());
     });

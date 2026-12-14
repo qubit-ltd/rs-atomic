@@ -68,10 +68,13 @@ macro_rules! common_atomic {
             pub fn into_inner(self) -> $value { self.inner.into_inner() }
             /// Borrows the underlying Loom atomic for native operations.
             pub fn as_loom_atomic(&self) -> &loom::sync::atomic::$loom_atomic { &self.inner }
-            /// Reads without synchronization; the caller must guarantee no concurrent access.
+            /// Reads using Loom's unsynchronized backend operation.
             ///
             /// # Safety
             /// No other thread may access this atomic while the returned value is read.
+            /// A prior unsynchronized access can also invalidate the raw read; merely
+            /// scheduling accesses at different times does not establish this safety
+            /// requirement. Use an ordered atomic operation to establish synchronization.
             pub unsafe fn unsync_load(&self) -> $value { unsafe { self.inner.unsync_load() } }
             /// Loads using Acquire ordering.
             pub fn load(&self) -> $value { self.inner.load(crate::Ordering::Acquire) }
