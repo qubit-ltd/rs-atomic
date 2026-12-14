@@ -95,8 +95,9 @@ pub trait AtomicNumberOps: AtomicOps {
     ///
     /// # Panics
     ///
-    /// Integer implementations panic if `divisor` is zero. Floating-point
-    /// implementations follow IEEE-754 division semantics.
+    /// Integer implementations panic if `divisor` is zero, before any update
+    /// is written. Floating-point implementations follow IEEE-754 division
+    /// semantics.
     #[must_use]
     fn fetch_div(&self, divisor: Self::Value) -> Self::Value;
 }
