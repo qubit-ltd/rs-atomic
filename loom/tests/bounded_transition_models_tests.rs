@@ -88,8 +88,9 @@ fn test_competing_range_allocations_do_not_overlap() {
         let second = Arc::clone(&next);
         let a = thread::spawn(move || first.try_fetch_add_up_to(3, 10));
         let b = thread::spawn(move || second.try_fetch_add_up_to(3, 10));
-        let starts = [a.join().unwrap().unwrap(), b.join().unwrap().unwrap()];
-        assert_eq!(starts[0].abs_diff(starts[1]), 3);
+        let mut starts = [a.join().unwrap().unwrap(), b.join().unwrap().unwrap()];
+        starts.sort_unstable();
+        assert_eq!(starts, [0, 3]);
         assert_eq!(next.as_loom_atomic().load(Ordering::Acquire), 6);
     });
 }
