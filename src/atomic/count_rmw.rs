@@ -58,8 +58,8 @@ macro_rules! impl_count_rmw {
             /// Increments by one and returns the committed new value.
             ///
             /// Checked arithmetic is performed before commit; an overflow
-            /// rejection means this call does not commit a write. Its reported observation may
-            /// be stale by return. The underlying weak-CAS
+            /// rejection means this call does not commit a write. Its reported
+            /// observation may be stale by return. The underlying weak-CAS
             /// update may retry after any weak-CAS failure, including spurious failure;
             /// contention can also cause retries, using the selected ordering.
             ///
