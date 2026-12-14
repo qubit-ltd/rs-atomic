@@ -72,7 +72,7 @@ mod trait_impls;
 /// | `Atomic<f32>`, `Atomic<f64>` | `fetch_add`, `fetch_sub`, conditional updates |
 ///
 /// Generic `fetch_add` and `fetch_sub` are shared by numeric values when `T`
-/// implements [`AtomicNumber`] and its primitive backend implements
+/// implements [`crate::AtomicNumber`] and its primitive backend implements
 /// `AtomicNumberOps<Value = T>`. These methods use the default read-modify-write
 /// ordering; ordered add/sub operations apply to concrete integer and float
 /// implementations on [`Rmw`] views, subject to each operation's backend
