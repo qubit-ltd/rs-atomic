@@ -6,30 +6,69 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
-//! Public capability marker for numeric scalar values.
+//! Public capability for numeric scalar values supported by [`Atomic<T>`](crate::Atomic).
 
 use super::atomic_number_ops::AtomicNumberOps;
 use super::atomic_value::AtomicValue;
 
-/// Public capability shared by integer and floating point scalar values.
-pub trait AtomicNumber: AtomicValue
-where
-    Self::Primitive: AtomicNumberOps<Value = Self>,
-{
-    // empty
+/// Public capability shared by integer and floating-point scalar values.
+///
+/// Generic functions can use the arithmetic operations on [`Atomic<T>`](crate::Atomic)
+/// with only this bound:
+///
+/// ```
+/// use qubit_atomic::{Atomic, AtomicNumber};
+///
+/// fn add<T: AtomicNumber>(atomic: &Atomic<T>, delta: T) -> T {
+///     atomic.fetch_add(delta)
+/// }
+///
+/// let value = Atomic::new(5_i32);
+/// assert_eq!(add(&value, 3), 5);
+/// assert_eq!(value.load(), 8);
+/// ```
+pub trait AtomicNumber: AtomicValue {
+    /// Dispatches addition to the numeric backend for this scalar type.
+    #[doc(hidden)]
+    fn fetch_add(primitive: &Self::Primitive, delta: Self) -> Self;
+
+    /// Dispatches subtraction to the numeric backend for this scalar type.
+    #[doc(hidden)]
+    fn fetch_sub(primitive: &Self::Primitive, delta: Self) -> Self;
+
+    /// Dispatches multiplication to the numeric backend for this scalar type.
+    #[doc(hidden)]
+    fn fetch_mul(primitive: &Self::Primitive, factor: Self) -> Self;
+
+    /// Dispatches division to the numeric backend for this scalar type.
+    #[doc(hidden)]
+    fn fetch_div(primitive: &Self::Primitive, divisor: Self) -> Self;
 }
 
-impl AtomicNumber for f32 {}
-impl AtomicNumber for f64 {}
-impl AtomicNumber for i8 {}
-impl AtomicNumber for i16 {}
-impl AtomicNumber for i32 {}
-impl AtomicNumber for i64 {}
-impl AtomicNumber for i128 {}
-impl AtomicNumber for isize {}
-impl AtomicNumber for u8 {}
-impl AtomicNumber for u16 {}
-impl AtomicNumber for u32 {}
-impl AtomicNumber for u64 {}
-impl AtomicNumber for u128 {}
-impl AtomicNumber for usize {}
+macro_rules! impl_atomic_number {
+    ($($value_type:ty),+ $(,)?) => {
+        $(
+            impl AtomicNumber for $value_type {
+                fn fetch_add(primitive: &Self::Primitive, delta: Self) -> Self {
+                    AtomicNumberOps::fetch_add(primitive, delta)
+                }
+
+                fn fetch_sub(primitive: &Self::Primitive, delta: Self) -> Self {
+                    AtomicNumberOps::fetch_sub(primitive, delta)
+                }
+
+                fn fetch_mul(primitive: &Self::Primitive, factor: Self) -> Self {
+                    AtomicNumberOps::fetch_mul(primitive, factor)
+                }
+
+                fn fetch_div(primitive: &Self::Primitive, divisor: Self) -> Self {
+                    AtomicNumberOps::fetch_div(primitive, divisor)
+                }
+            }
+        )+
+    };
+}
+
+impl_atomic_number!(
+    f32, f64, i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize
+);
