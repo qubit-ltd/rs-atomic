@@ -11,7 +11,7 @@
 ```toml
 [dev-dependencies]
 loom = "^0.7"
-qubit-atomic-loom = { path = "../rs-atomic/loom", version = "^0.0" }
+qubit-atomic-loom = { path = "../rs-atomic/loom", version = "^0.19" }
 ```
 
 该路径用于本地开发，应按 checkout 实际位置调整。`qubit-atomic-loom` 设置了 `publish = false`，下游不能将它作为 crates.io 包使用。请将它放在 `[dev-dependencies]` 中；生产应用使用 `qubit-atomic`，并由应用自己的构建配置选择相应实现。此包装包没有用于切换后端的 Cargo feature。
