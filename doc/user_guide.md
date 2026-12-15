@@ -585,13 +585,12 @@ in this crate.
 
 ## Check concurrent behavior with Loom
 
-Add Loom as a dev dependency of the application test target and the model package
-as a local path dependency while developing in a checkout:
+Add Loom and `qubit-atomic-loom` as dev dependencies of the application test target:
 
 ```toml
 [dev-dependencies]
 loom = "^0.7"
-qubit-atomic-loom = { path = "../rs-atomic/loom" }
+qubit-atomic-loom = "^0.19"
 ```
 
 A runnable model keeps all Loom atomics inside `loom::model`. The closure can be
@@ -616,10 +615,9 @@ fn test_release_or_and_clear_compose_expected_boolean_state() {
 ```
 
 Run the named example with `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests test_release_or_and_clear_compose_expected_boolean_state -- --exact`; this executes one test.
-The package is available from the repository's [`loom/` directory](https://github.com/qubit-ltd/rs-atomic/tree/main/loom),
-not in the production crate archive. It declares `publish = false`, so it is not
-a crates.io dependency. Production consumers use `qubit-atomic` from crates.io.
-Keep Loom out of production dependencies; the root production crate has no Loom
-feature or Loom dependency.
+The model crate lives in the repository's [`loom/` directory](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)
+as a separate crate, not in the production `qubit-atomic` archive.
+Keep `qubit-atomic-loom` and `loom` out of production dependencies; the root
+production crate has no Loom feature or Loom dependency.
 See the repository's [Loom README](https://github.com/qubit-ltd/rs-atomic/blob/main/loom/README.md) for the standalone package boundary,
 complete type list, raw accessors, pointer safety, and limitations.

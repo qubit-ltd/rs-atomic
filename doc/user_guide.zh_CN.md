@@ -579,12 +579,12 @@ RMW 或比较交换，因此内存序效果也会保留。
 
 ## 使用 Loom 检查并发行为
 
-在应用的测试目标中添加 Loom 和模型包依赖。开发期间可用本地路径引用工作区中的包：
+在应用的测试目标的 `[dev-dependencies]` 中添加 Loom 和 `qubit-atomic-loom` 依赖：
 
 ```toml
 [dev-dependencies]
 loom = "^0.7"
-qubit-atomic-loom = { path = "../rs-atomic/loom" }
+qubit-atomic-loom = "^0.19"
 ```
 
 可运行模型必须在 `loom::model` 内创建所有 Loom 原子。模型闭包可能在多种调度下反复
@@ -608,8 +608,8 @@ fn test_release_or_and_clear_compose_expected_boolean_state() {
 ```
 
 运行 `cargo +1.100.1 test --locked -p qubit-atomic-loom --test bool_models_tests test_release_or_and_clear_compose_expected_boolean_state -- --exact` 可执行该具名示例，预期运行一个测试。
-该包可从仓库的 [`loom/` 目录](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)
-获取，不会打入生产 crate 归档。它声明了 `publish = false`，因此不是 crates.io
-依赖。生产调用方从 crates.io 引入 `qubit-atomic`。Loom 应只放在开发依赖中；生产
-crate 不依赖 Loom，也没有 Loom feature。独立包的类型清单、裸访问器、指针安全条件和
-能力边界见仓库中的 [Loom README](https://github.com/qubit-ltd/rs-atomic/blob/main/loom/README.zh_CN.md)。
+模型包位于仓库的 [`loom/` 目录](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)，
+作为独立 crate 维护，不会打入生产 `qubit-atomic` crate 归档。请仅将
+`qubit-atomic-loom` 和 `loom` 放在开发依赖中；生产 crate 不依赖 Loom，也没有 Loom
+feature。独立包的类型清单、裸访问器、指针安全条件和能力边界见仓库中的
+[Loom README](https://github.com/qubit-ltd/rs-atomic/blob/main/loom/README.zh_CN.md)。

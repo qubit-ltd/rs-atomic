@@ -1,20 +1,20 @@
 # Qubit Atomic Loom model package
 
-`qubit-atomic-loom` wraps Loom's atomic primitives with the familiar defaults and update helpers from `qubit-atomic`. Use it in tests when you need Loom to explore thread schedules and check assertions over shared atomic state. The production crate remains independent of Loom; the model package is a separate workspace member and is not published to crates.io.
+`qubit-atomic-loom` wraps Loom's atomic primitives with the familiar defaults and update helpers from `qubit-atomic`. Use it in tests when you need Loom to explore thread schedules and check assertions over shared atomic state. The production crate `qubit-atomic` remains independent of Loom; the model crate is a separate workspace member.
 
-[简体中文](README.zh_CN.md) · [Production crate guide](../doc/user_guide.md)
+[简体中文](README.zh_CN.md) · [Production crate guide](https://github.com/qubit-ltd/rs-atomic/blob/main/doc/user_guide.md)
 
 ## Add it to an application
 
-For a checkout beside the consuming project, add the model package as a local test dependency. Tests that call `loom::model` also depend directly on Loom:
+Add the model crate and Loom under `[dev-dependencies]`. Tests that call `loom::model` also depend directly on Loom:
 
 ```toml
 [dev-dependencies]
 loom = "^0.7"
-qubit-atomic-loom = { path = "../rs-atomic/loom", version = "^0.19" }
+qubit-atomic-loom = "^0.19"
 ```
 
-The path is for local development and must be adjusted to the checkout location. `qubit-atomic-loom` has `publish = false`, so downstream applications cannot use it as a crates.io package. Keep the dependency under `[dev-dependencies]`; production applications use `qubit-atomic` and select the appropriate implementation through their own build configuration. The wrapper has no backend-selection Cargo feature.
+Keep `qubit-atomic-loom` and `loom` under `[dev-dependencies]`; production applications depend on `qubit-atomic` and select the appropriate implementation through their own build configuration. The wrapper has no backend-selection Cargo feature.
 
 ## Run a complete model
 
@@ -85,4 +85,4 @@ Loom 0.7.3 implements weak compare-exchange by delegating to strong compare-exch
 
 ## Packaging
 
-The model package lives in the repository's [`loom/` directory](https://github.com/qubit-ltd/rs-atomic/tree/main/loom). It is not included in the production `qubit-atomic` crate archive. `qubit-atomic-loom` declares `publish = false`; use it from a repository checkout as a workspace or local path package. Keep production dependencies and examples free of the model crate. Applications that need to maintain models outside this repository can vendor or fork the model source.
+The model crate lives in the repository's [`loom/` directory](https://github.com/qubit-ltd/rs-atomic/tree/main/loom) as a separate workspace member and is not included in the production `qubit-atomic` crate archive. Keep production dependencies and examples free of `qubit-atomic-loom` and `loom`.

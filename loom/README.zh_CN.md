@@ -1,20 +1,20 @@
 # Qubit Atomic Loom 模型包
 
-`qubit-atomic-loom` 为 Loom 原子类型提供包装，补上 `qubit-atomic` 中常用的默认内存序和更新方法。需要枚举线程调度、验证共享原子状态断言时，可在测试中使用它。生产 crate 不依赖 Loom；模型包是独立的 workspace 成员，不会发布到 crates.io。
+`qubit-atomic-loom` 为 Loom 原子类型提供包装，补上 `qubit-atomic` 中常用的默认内存序和更新方法。需要枚举线程调度、验证共享原子状态断言时，可在测试中使用它。生产 crate `qubit-atomic` 不依赖 Loom；模型包是独立的 workspace 成员。
 
-[English](README.md) · [生产 crate 使用手册](../doc/user_guide.zh_CN.md)
+[English](README.md) · [生产 crate 使用手册](https://github.com/qubit-ltd/rs-atomic/blob/main/doc/user_guide.zh_CN.md)
 
 ## 在应用中添加依赖
 
-本地 checkout 与调用方项目并列时，可以把模型包作为测试依赖。直接调用 `loom::model` 的测试也要显式依赖 Loom：
+在 `[dev-dependencies]` 中添加模型包与 Loom 依赖。直接调用 `loom::model` 的测试也要显式依赖 Loom：
 
 ```toml
 [dev-dependencies]
 loom = "^0.7"
-qubit-atomic-loom = { path = "../rs-atomic/loom", version = "^0.19" }
+qubit-atomic-loom = "^0.19"
 ```
 
-该路径用于本地开发，应按 checkout 实际位置调整。`qubit-atomic-loom` 设置了 `publish = false`，下游不能将它作为 crates.io 包使用。请将它放在 `[dev-dependencies]` 中；生产应用使用 `qubit-atomic`，并由应用自己的构建配置选择相应实现。此包装包没有用于切换后端的 Cargo feature。
+请将 `qubit-atomic-loom` 与 `loom` 放在 `[dev-dependencies]` 中；生产应用依赖 `qubit-atomic`，并由应用自己的构建配置选择相应实现。此包装包没有用于切换后端的 Cargo feature。
 
 ## 运行完整模型
 
@@ -85,4 +85,4 @@ Loom 0.7.3 的弱比较交换会委托给强比较交换，因此此后端不会
 
 ## 打包边界
 
-模型包位于仓库的 [`loom/` 目录](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)，不会包含在生产 `qubit-atomic` crate 归档中。`qubit-atomic-loom` 设置了 `publish = false`；请从仓库 checkout 中通过 workspace 或本地路径使用。生产依赖和生产示例不要引入模型包。若应用需要在本仓库之外长期维护并发模型，可以自行 vendor 或 fork 这份源码。
+模型包位于仓库的 [`loom/` 目录](https://github.com/qubit-ltd/rs-atomic/tree/main/loom)，作为独立 workspace 成员维护，不会包含在生产 `qubit-atomic` crate 归档中。生产依赖和生产示例不要引入 `qubit-atomic-loom` 或 `loom`。

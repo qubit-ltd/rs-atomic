@@ -3,7 +3,25 @@ name = "qubit-atomic-loom"
 version.workspace = true
 edition = "2024"
 rust-version = "1.100.1"
-publish = false
+authors = ["Haixing Hu <starfish.hu@gmail.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/qubit-ltd/rs-atomic"
+description = "Loom-backed model checking wrappers for qubit-atomic"
+documentation = "https://docs.rs/qubit-atomic-loom"
+readme = "README.md"
+keywords = ["atomic", "concurrent", "loom", "testing", "qubit"]
+categories = ["concurrency", "development-tools::testing"]
+include = [
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/README.zh_CN.md",
+    "/src/**",
+    "/tests/**",
+]
+
+[lib]
+name = "qubit_atomic_loom"
 
 [dependencies]
 loom = "^0.7"
