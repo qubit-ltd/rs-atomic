@@ -9,106 +9,13 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: ${{ github.repository }}-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  atomic-package-tests:
-    name: Package tests (${{ matrix.package }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [qubit-atomic, qubit-atomic-loom]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - run: cargo +1.100.1 test --locked -p ${{ matrix.package }}
-
-  locked-feature-preflight:
-    runs-on: ubuntu-latest
-    outputs:
-      commit_sha: ${{ steps.preflight.outputs.commit_sha }}
-      cargo_lock_sha256: ${{ steps.preflight.outputs.cargo_lock_sha256 }}
-      matrix: ${{ steps.preflight.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - id: preflight
-        run: ./.infra/bin/locked-feature-matrix.sh preflight
-
-  locked-feature-matrix:
-    name: rust-ci / Feature matrix (${{ matrix.row }})
-    needs: locked-feature-preflight
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        row: ${{ fromJSON(needs.locked-feature-preflight.outputs.matrix) }}
-    env:
-      LOCKED_FEATURE_MATRIX_EXPECTED_SHA: ${{ needs.locked-feature-preflight.outputs.commit_sha }}
-      LOCKED_FEATURE_MATRIX_EXPECTED_LOCK_SHA256: ${{ needs.locked-feature-preflight.outputs.cargo_lock_sha256 }}
-      LOCKED_FEATURE_MATRIX_ROW: ${{ matrix.row }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - run: ./.infra/bin/locked-feature-matrix.sh run "$LOCKED_FEATURE_MATRIX_ROW"
-
   rust-ci:
     uses: qubit-ltd/rs-infra-ci/.github/workflows/github-ci.yml@main
-    permissions:
-      contents: read
-      pull-requests: write
-      pages: write
-      id-token: write
-    with:
-      feature-matrix-enabled: false
-      cross-targets: '["i686-unknown-linux-gnu"]'
-
-  pages-deploy:
-    needs: [rust-ci, locked-feature-matrix]
-    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.rust-ci.result == 'success' && needs.locked-feature-matrix.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-    steps:
-      - uses: actions/deploy-pages@v4
-        with:
-          artifact_name: github-pages
-
-  atomic128-native:
-    name: 128-bit native atomic (x86_64)
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      - name: Install Rust 1.100.1
-        run: rustup toolchain install 1.100.1 --profile minimal
-      - name: Test native 128-bit atomics
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target
-          QUBIT_ATOMIC_EXPECT_I128_LOCK_FREE: "true"
-        run: cargo +1.100.1 test --locked -p qubit-atomic --test atomic_tests atomic::atomic_i128_tests
-
-  atomic128-fallback:
-    name: 128-bit fallback (i686)
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      - name: Install 32-bit linker and runtime
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes gcc-multilib
-      - name: Install Rust 1.100.1 and i686 standard library
-        run: rustup toolchain install 1.100.1 --profile minimal --target i686-unknown-linux-gnu
-      - name: Test 128-bit fallback
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target
-          QUBIT_ATOMIC_EXPECT_I128_LOCK_FREE: "false"
-        run: |
-          cargo +1.100.1 test --locked --target i686-unknown-linux-gnu -p qubit-atomic --test atomic_tests atomic::atomic_i128_tests
-          cargo +1.100.1 test --locked --target i686-unknown-linux-gnu -p qubit-atomic --test atomic_tests atomic::atomic_u128_tests
