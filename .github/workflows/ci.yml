@@ -19,3 +19,11 @@ concurrency:
 jobs:
   rust-ci:
     uses: qubit-ltd/rs-infra-ci/.github/workflows/github-ci.yml@main
+    with:
+      verify-extra-script: |
+        QUBIT_ATOMIC_EXPECT_I128_LOCK_FREE=true cargo test --locked -p qubit-atomic --test atomic_tests 128_tests
+
+        rustup target add i686-unknown-linux-gnu
+        sudo apt-get update
+        sudo apt-get install --yes gcc-multilib
+        QUBIT_ATOMIC_EXPECT_I128_LOCK_FREE=false cargo test --locked --target i686-unknown-linux-gnu -p qubit-atomic --test atomic_tests 128_tests
